@@ -1,7 +1,7 @@
 //! Oberfläche von thisismade CLA-1.
 //!
-//! Aufbau eines Opto-Leveler-Racks – großes VU-Meter in der Mitte, GAIN links,
-//! PEAK REDUCTION rechts, Schalter darunter – gezeichnet in der Formensprache und Farbpalette
+//! Anordnung eines klassischen Opto-Leveler-Racks – COMPRESS/LIMIT-Schalter links, GAIN,
+//! VU-Meter in der Mitte, PEAK REDUCTION, Anzeige-Wahlschalter und POWER rechts – gezeichnet in der Formensprache und Farbpalette
 //! des thisismade COD-1 (helle Platte, Punktraster, weiße Knöpfe mit orangener Skala,
 //! schwarzes Display mit roter Skala).
 
@@ -16,8 +16,8 @@ use nih_plug_egui::{create_egui_editor, EguiState};
 use std::f32::consts::PI;
 use std::sync::Arc;
 
-pub const WIDTH: u32 = 1000;
-pub const HEIGHT: u32 = 460;
+pub const WIDTH: u32 = 1100;
+pub const HEIGHT: u32 = 400;
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
@@ -308,6 +308,58 @@ fn vu_meter(p: &Painter, d: Rect, value: f32, mode_label: &str, limit: bool, byp
     mono(p, &format!("GR {gr:>4.1} dB"), pos2(d.right() - 16.0, y), 10.0, pal::RED, Align2::RIGHT_CENTER);
 }
 
+// ------------------------------------------------------------------ Kippschalter / Wahlschalter
+/// Kippschalter im COD-Stil: Schlitz mit weißem Hebelknopf; `up` = obere Stellung.
+fn toggle_switch(ui: &mut egui::Ui, id: &str, c: Pos2, up: bool, top: &str, bottom: &str) -> bool {
+    let slot = Rect::from_center_size(c, vec2(28.0, 64.0));
+    let resp = ui.interact(slot.expand2(vec2(30.0, 22.0)), Id::new(id), Sense::click());
+    let p = ui.painter();
+    p.rect_filled(slot.translate(vec2(0.0, 2.0)), 14.0, Color32::from_black_alpha(13));
+    p.rect(slot, 14.0, pal::BUTTON_DOWN, Stroke::new(1.0_f32, pal::BORDER), StrokeKind::Inside);
+    let kc = pos2(c.x, if up { slot.top() + 16.0 } else { slot.bottom() - 16.0 });
+    p.circle_filled(kc + vec2(0.0, 2.0), 12.0, Color32::from_black_alpha(22));
+    p.circle(kc, 12.0, pal::BUTTON, Stroke::new(1.0_f32, pal::BORDER));
+    p.circle_filled(kc, 3.5, pal::ORANGE);
+    let col = |on: bool| if on { pal::INK } else { pal::LABEL };
+    sans(p, top, pos2(c.x, slot.top() - 14.0), 12.0, col(up), Align2::CENTER_CENTER);
+    sans(p, bottom, pos2(c.x, slot.bottom() + 14.0), 12.0, col(!up), Align2::CENTER_CENTER);
+    resp.clicked()
+}
+
+/// Drei-Stufen-Drehschalter für die Anzeige: +10 links, GR oben, +4 rechts.
+fn meter_selector(ui: &mut egui::Ui, setter: &ParamSetter, param: &EnumParam<MeterMode>, c: Pos2) {
+    let r = 22.0;
+    let opts = [
+        (MeterMode::Plus10, -55.0f32, "+10"),
+        (MeterMode::GainReduction, 0.0, "gr"),
+        (MeterMode::Plus4, 55.0, "+4"),
+    ];
+    let cur = param.value();
+    let resp = ui.interact(Rect::from_center_size(c, vec2(2.0 * r + 8.0, 2.0 * r + 8.0)), Id::new("sel"), Sense::click());
+    if resp.clicked() {
+        let i = opts.iter().position(|o| o.0 == cur).unwrap_or(1);
+        set_enum(setter, param, opts[(i + 1) % 3].0);
+    }
+    for (m, deg, lbl) in opts {
+        let a = (deg - 90.0).to_radians();
+        let lp = polar(c, r + 22.0, a);
+        let lr = Rect::from_center_size(lp, vec2(34.0, 20.0));
+        if ui.interact(lr, Id::new(("sel", lbl)), Sense::click()).clicked() {
+            set_enum(setter, param, m);
+        }
+        let p = ui.painter();
+        let on = m == cur;
+        line(p, polar(c, r + 5.0, a), polar(c, r + 11.0, a), if on { pal::ORANGE } else { pal::TICK_OFF }, 1.8);
+        sans(p, lbl, lp, 12.0, if on { pal::INK } else { pal::LABEL }, Align2::CENTER_CENTER);
+    }
+    let p = ui.painter();
+    p.circle_filled(c + vec2(0.0, 2.0), r, Color32::from_black_alpha(18));
+    p.circle(c, r, pal::BUTTON, Stroke::new(1.0_f32, pal::BORDER));
+    let deg = opts.iter().find(|o| o.0 == cur).map(|o| o.1).unwrap_or(0.0);
+    let a = (deg - 90.0).to_radians();
+    line(p, polar(c, r * 0.3, a), polar(c, r * 0.88, a), pal::ORANGE, 3.0);
+}
+
 // ------------------------------------------------------------------ Gesamtbild
 fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamSetter) {
     let w = WIDTH as f32;
@@ -324,17 +376,18 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
     let meter_mode = params.meter.value();
     let auto_on = params.auto_gain.value();
 
-    let display = Rect::from_min_max(pos2(318.0, 94.0), pos2(682.0, 330.0));
+    // Spalten: Modus | GAIN | VU | PEAK REDUCTION | Anzeige/Power
+    let (x1, x2, x3, x4) = (160.0, 404.0, 696.0, 940.0);
+    let display = Rect::from_min_max(pos2(420.0, 96.0), pos2(680.0, 300.0));
     {
         let p = ui.painter();
         p.rect(panel, 14.0, pal::PANEL, Stroke::new(1.0_f32, pal::PANEL_EDGE), StrokeKind::Inside);
 
-        // Punktraster in den Seitenfeldern
         let mut y = 92.0;
         while y < panel.bottom() - 10.0 {
             let mut x = 24.0;
             while x < panel.right() - 12.0 {
-                if !(x > 304.0 && x < 696.0) {
+                if !(x > x2 && x < x3) {
                     p.circle_filled(pos2(x, y), 1.0, pal::DOT);
                 }
                 x += 14.0;
@@ -342,12 +395,12 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
             y += 14.0;
         }
 
-        // Linien
         line(p, pos2(panel.left() + 14.0, 80.0), pos2(panel.right() - 14.0, 80.0), pal::LINE, 1.0);
-        line(p, pos2(304.0, 80.0), pos2(304.0, panel.bottom() - 14.0), pal::LINE, 1.0);
-        line(p, pos2(696.0, 80.0), pos2(696.0, panel.bottom() - 14.0), pal::LINE, 1.0);
-        line(p, pos2(panel.left() + 14.0, 340.0), pos2(304.0, 340.0), pal::LINE, 1.0);
-        line(p, pos2(696.0, 340.0), pos2(panel.right() - 14.0, 340.0), pal::LINE, 1.0);
+        for x in [x1, x2, x3, x4] {
+            line(p, pos2(x, 80.0), pos2(x, panel.bottom() - 14.0), pal::LINE, 1.0);
+        }
+        line(p, pos2(panel.left() + 14.0, 276.0), pos2(x1, 276.0), pal::LINE, 1.0);
+        line(p, pos2(x4, 276.0), pos2(panel.right() - 14.0, 276.0), pal::LINE, 1.0);
 
         // Kopf
         sans(p, "thisismade", pos2(36.0, 40.0), 30.0, pal::INK, Align2::LEFT_CENTER);
@@ -356,40 +409,38 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         p.rect_stroke(tag, 10.0, Stroke::new(1.2_f32, pal::ORANGE), StrokeKind::Inside);
         sans(p, "OPTO", tag.center(), 10.0, pal::ORANGE, Align2::CENTER_CENTER);
 
-        // AUTO-GAIN-Anzeige (wie die rote Anzeige beim COD-1)
-        let ro = Rect::from_min_size(pos2(666.0, 22.0), vec2(120.0, 36.0));
+        // AUTO-GAIN-Anzeige
+        let ro = Rect::from_min_size(pos2(w - 150.0, 22.0), vec2(126.0, 36.0));
         p.rect_filled(ro, 6.0, pal::DISPLAY);
         let lit = auto_on && !bypassed;
         let txt = if lit { format!("{auto_db:+.1} dB") } else { "auto off".to_string() };
         sans(p, &txt, ro.center(), 15.0, if lit { pal::RED } else { pal::RED_DIM }, Align2::CENTER_CENTER);
 
-        section(p, pos2(32.0, 98.0), "01", "GAIN  dB");
-        section(p, pos2(712.0, 98.0), "02", "PEAK REDUCTION");
-        section(p, pos2(32.0, 356.0), "03", "EMPHASIS");
-        section(p, pos2(158.0, 356.0), "04", "MODE");
-        section(p, pos2(322.0, 404.0), "05", "METER");
-        section(p, pos2(712.0, 356.0), "06", "T4 CELL");
-        section(p, pos2(856.0, 356.0), "07", "MIX  %");
-        sans(p, "Shift = fein · Doppelklick = Grundwert", pos2(682.0, 404.0), 10.0, pal::LABEL, Align2::RIGHT_CENTER);
+        section(p, pos2(28.0, 98.0), "03", "MODE");
+        section(p, pos2(x1 + 16.0, 98.0), "01", "GAIN  dB");
+        section(p, pos2(x3 + 16.0, 98.0), "02", "PEAK REDUCTION");
+        section(p, pos2(x4 + 16.0, 98.0), "05", "METER");
+        section(p, pos2(28.0, 292.0), "04", "EMPHASIS");
+        section(p, pos2(x4 + 16.0, 292.0), "07", "MIX  %");
 
-        // T4-Zelle als Lampe, leuchtet mit der Regelung
-        let lc = pos2(748.0, 404.0);
+        // T4-Zelle als Lampe unter dem VU-Meter
+        let lc = pos2(500.0, 344.0);
         for i in 0..14 {
             let t = i as f32 / 14.0;
-            let r = 30.0 * (1.0 - t) + 10.0;
+            let r = 26.0 * (1.0 - t) + 8.0;
             let a = (light * 0.16 * (0.3 + t)).clamp(0.0, 1.0);
             let pm = |c: f32| (c * a).round() as u8;
             p.circle_filled(lc, r, Color32::from_rgba_premultiplied(pm(253.0), pm(105.0), 0, pm(255.0)));
         }
-        p.circle(lc, 11.0, pal::BUTTON, Stroke::new(1.0_f32, pal::BORDER));
+        p.circle(lc, 9.0, pal::BUTTON, Stroke::new(1.0_f32, pal::BORDER));
         let core = if bypassed {
             pal::LED_OFF
         } else {
             Color32::from_rgb(253, (200.0 - 95.0 * light) as u8, (150.0 * (1.0 - light)) as u8)
         };
-        p.circle_filled(lc, 6.5, core);
-        sans(p, "memory", pos2(786.0, 396.0), 10.5, pal::LABEL, Align2::LEFT_CENTER);
-        sans(p, &format!("{:.0} %", memory * 100.0), pos2(786.0, 413.0), 12.0, pal::INK, Align2::LEFT_CENTER);
+        p.circle_filled(lc, 5.5, core);
+        sans(p, "06   T4 CELL", pos2(530.0, 336.0), 11.0, pal::LABEL, Align2::LEFT_CENTER);
+        sans(p, &format!("memory {:.0} %", memory * 100.0), pos2(530.0, 353.0), 11.0, pal::INK_SOFT, Align2::LEFT_CENTER);
     }
 
     // ---- VU-Meter
@@ -400,42 +451,29 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
     };
     vu_meter(ui.painter(), display, needle, label, mode == Mode::Limit, bypassed, gr);
 
-    // ---- Tasten
-    let top = |x: f32, wd: f32| Rect::from_min_size(pos2(x, 22.0), vec2(wd, 36.0));
-    if button(ui, "auto", top(530.0, 124.0), "auto gain", auto_on) {
-        toggle(setter, &params.auto_gain);
+    // ---- Schalter
+    if toggle_switch(ui, "mode", pos2(88.0, 186.0), mode == Mode::Limit, "limit", "compress") {
+        let next = if mode == Mode::Limit { Mode::Compress } else { Mode::Limit };
+        set_enum(setter, &params.mode, next);
     }
-    if button(ui, "power", top(866.0, 112.0), "power", !bypassed) {
+    if toggle_switch(ui, "power", pos2(1012.0, 220.0), !bypassed, "on", "power") {
         toggle(setter, &params.bypass);
     }
-    let mb = |i: usize| Rect::from_min_size(pos2(360.0 + i as f32 * 98.0, 350.0), vec2(86.0, 34.0));
-    if button(ui, "m_gr", mb(0), "gr", meter_mode == MeterMode::GainReduction) {
-        set_enum(setter, &params.meter, MeterMode::GainReduction);
-    }
-    if button(ui, "m_p4", mb(1), "+4", meter_mode == MeterMode::Plus4) {
-        set_enum(setter, &params.meter, MeterMode::Plus4);
-    }
-    if button(ui, "m_p10", mb(2), "+10", meter_mode == MeterMode::Plus10) {
-        set_enum(setter, &params.meter, MeterMode::Plus10);
-    }
-    let mr = |i: usize| Rect::from_min_size(pos2(158.0, 372.0 + i as f32 * 40.0), vec2(124.0, 32.0));
-    if button(ui, "compress", mr(0), "compress", mode == Mode::Compress) {
-        set_enum(setter, &params.mode, Mode::Compress);
-    }
-    if button(ui, "limit", mr(1), "limit", mode == Mode::Limit) {
-        set_enum(setter, &params.mode, Mode::Limit);
+    meter_selector(ui, setter, &params.meter, pos2(1012.0, 148.0));
+    if button(ui, "auto", Rect::from_min_size(pos2(w - 290.0, 22.0), vec2(126.0, 36.0)), "auto gain", auto_on) {
+        toggle(setter, &params.auto_gain);
     }
 
     // ---- Knöpfe
-    let ky = 206.0;
+    let ky = 186.0;
     let gain_txt = format!("{:+.1} dB", Settings::gain_knob_to_db(params.gain.value() as f64));
     knob(
         ui,
         setter,
         &params.gain,
         "k_gain",
-        pos2(160.0, ky),
-        58.0,
+        pos2((x1 + x2) / 2.0, ky),
+        62.0,
         &[(0.0, "-10"), (0.25, "0"), (0.5, "10"), (0.75, "20"), (1.0, "30")],
         21,
         &gain_txt,
@@ -446,12 +484,12 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         setter,
         &params.peak_reduction,
         "k_peak",
-        pos2(840.0, ky),
-        58.0,
+        pos2((x3 + x4) / 2.0, ky),
+        62.0,
         &[(0.0, "0"), (0.2, "20"), (0.4, "40"), (0.6, "60"), (0.8, "80"), (1.0, "100")],
         21,
         &pr_txt,
     );
-    knob_small(ui, setter, &params.emphasis, "k_emph", pos2(84.0, 408.0), ("flat", "hf"));
-    knob_small(ui, setter, &params.mix, "k_mix", pos2(916.0, 408.0), ("dry", "wet"));
+    knob_small(ui, setter, &params.emphasis, "k_emph", pos2(88.0, 340.0), ("flat", "hf"));
+    knob_small(ui, setter, &params.mix, "k_mix", pos2(1012.0, 340.0), ("dry", "wet"));
 }
