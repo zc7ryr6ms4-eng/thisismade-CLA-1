@@ -36,8 +36,8 @@ jobs:
       - name: DSP-Tests (Audio-Kern)
         run: cargo test --release -p cla1_dsp -- --nocapture
       - name: Clippy
-        run: cargo clippy --release -p thisismade_cla1 -p cla1_dsp -- -D warnings
-        continue-on-error: true
+        # (die Ausnahme betrifft nur ein Makro aus nih-plug selbst)
+        run: cargo clippy --release -p thisismade_cla1 -p cla1_dsp -- -D warnings -A semicolon_in_expressions_from_non_local_macros
       - name: Plugin bauen und bündeln (VST3 + CLAP)
         run: cargo xtask bundle thisismade_cla1 --release
       - name: Inhalt des Bundles und gelinkte Bibliotheken
@@ -69,16 +69,6 @@ jobs:
             --skip-gui-tests --timeout-ms 300000 --output-dir "$PWD/pluginval-logs" \
             --validate "$PWD/target/bundled/thisismade CLA-1.vst3"
 
-      - name: Screenshot der Oberfläche (Standalone, Xvfb)
-        run: |
-          cargo build --release -p cla1_standalone
-          export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s "-screen 0 1000x490x24 +extension GLX" bash -c '
-            ./target/release/thisismade-cla-1-standalone --backend dummy & PID=$!
-            sleep 6; import -window root screenshot-ci.png; kill $PID || true'
-          convert screenshot-ci.png -trim +repage screenshot-ci.png || true
-        continue-on-error: true
-
       - name: .deb bauen
         run: bash packaging/build-deb.sh
       - name: .deb installieren und prüfen
@@ -101,7 +91,6 @@ jobs:
         with:
           name: linux-checks
           path: |
-            screenshot-ci.png
             validator.log
             pluginval-logs/
             Cargo.lock
@@ -161,4 +150,3 @@ jobs:
           files: |
             artifacts/linux/*
             artifacts/macos/*
-            artifacts/linux-checks/screenshot-ci.png
