@@ -252,6 +252,13 @@ fn knob<P: Param>(
     mono(p, value_text, pos2(c.x, c.y + r + 27.0), 11.0, TXT_M, Align2::CENTER_CENTER);
 }
 
+/// Beschriftung der Skalenenden (links unten / rechts unten am Knopf).
+fn knob_ends(p: &Painter, c: Pos2, r: f32, lo: &str, hi: &str) {
+    let d = r + 24.0;
+    mono(p, lo, polar(c, d, knob_angle(0.0)), 8.5, TXT_DIM, Align2::CENTER_CENTER);
+    mono(p, hi, polar(c, d, knob_angle(1.0)), 8.5, TXT_DIM, Align2::CENTER_CENTER);
+}
+
 fn pill_button(ui: &mut egui::Ui, id: &str, r: Rect, label: &str, active: bool, led: Option<bool>) -> bool {
     let resp = ui.interact(r, Id::new(id), Sense::click());
     pill(ui.painter(), r, label, active, led);
@@ -328,12 +335,18 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         p.circle(cell_c, disc_r, KEY, Stroke::new(1.0_f32, LINE));
         p.circle_stroke(cell_c, disc_r - 12.0, Stroke::new(1.0_f32, rgb(226, 226, 225)));
         // Leuchten der Zelle
+        // im Gamma-Raum vormultipliziert, damit das Leuchten orange bleibt (nicht gelb)
         let steps = 22;
         for i in 0..steps {
             let t = i as f32 / steps as f32;
-            let r = 118.0 * (1.0 - t) + 26.0;
-            let a = (light * 26.0 * (0.4 + t)) as u8;
-            p.circle_filled(cell_c, r, Color32::from_rgba_unmultiplied(255, 102, 0, a));
+            let r = 100.0 * (1.0 - t) + 26.0;
+            let a = (light * 0.10 * (0.4 + t)).clamp(0.0, 1.0);
+            let pm = |c: f32| (c * a).round() as u8;
+            p.circle_filled(
+                cell_c,
+                r,
+                Color32::from_rgba_premultiplied(pm(255.0), pm(102.0), 0, pm(255.0)),
+            );
         }
         p.circle(cell_c, 60.0, rgb(238, 238, 236), Stroke::new(1.0_f32, LINE));
         p.circle(cell_c, 24.0, rgb(222, 222, 221), Stroke::new(1.0_f32, LINE));
@@ -475,8 +488,8 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
 
     // Hinweis unter den kleinen Knöpfen
     let p = ui.painter();
-    mono(p, "flat      hf", pos2(807.0, ky + 66.0), 8.5, TXT_DIM, Align2::CENTER_CENTER);
-    mono(p, "dry      wet", pos2(912.0, ky + 66.0), 8.5, TXT_DIM, Align2::CENTER_CENTER);
-    mono(p, "-10    +30", pos2(508.0, ky + 82.0), 8.5, TXT_DIM, Align2::CENTER_CENTER);
-    mono(p, "0      100", pos2(670.0, ky + 82.0), 8.5, TXT_DIM, Align2::CENTER_CENTER);
+    knob_ends(p, pos2(508.0, ky), 50.0, "-10", "+30");
+    knob_ends(p, pos2(670.0, ky), 50.0, "0", "100");
+    knob_ends(p, pos2(807.0, ky), 34.0, "flat", "hf");
+    knob_ends(p, pos2(912.0, ky), 34.0, "dry", "wet");
 }
