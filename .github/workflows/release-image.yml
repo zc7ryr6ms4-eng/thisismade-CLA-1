@@ -1,0 +1,28 @@
+name: Release-Bild aktualisieren
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release, dessen Bild ersetzt wird"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alte Vorschaubilder entfernen, aktuelles JPEG anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          for f in thisismade-CLA-1-vorschau.png thisismade-CLA-1-entwurf.png; do
+            gh release delete-asset "$TAG" "$f" -y || true
+          done
+          gh release upload "$TAG" data/thisismade-CLA-1.jpg --clobber
+          gh release view "$TAG" --json assets --jq '.assets[].name'
