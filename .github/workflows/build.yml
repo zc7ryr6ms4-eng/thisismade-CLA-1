@@ -1,0 +1,152 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release mit diesem Tag veröffentlichen, z. B. v1.0.0 (leer = nur bauen)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Ubuntu – VST3, CLAP, .deb (+ Validator, pluginval, Screenshot)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgl-dev libjack-dev libx11-xcb-dev libxcb1-dev \
+            libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev xvfb imagemagick libgl1-mesa-dri cmake ninja-build unzip
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: DSP-Tests (Audio-Kern)
+        run: cargo test --release -p cla1_dsp -- --nocapture
+      - name: Clippy
+        run: cargo clippy --release -p thisismade_cla1 -p cla1_dsp -- -D warnings
+        continue-on-error: true
+      - name: Plugin bauen und bündeln (VST3 + CLAP)
+        run: cargo xtask bundle thisismade_cla1 --release
+      - name: Inhalt des Bundles
+        run: find target/bundled -maxdepth 4 | sort
+
+      - name: Steinberg VST3-Validator bauen
+        run: |
+          git clone -q --depth 1 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk"
+          cmake -S "$RUNNER_TEMP/vst3sdk" -B "$RUNNER_TEMP/vst3build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_RUN_VST_VALIDATOR=OFF
+          cmake --build "$RUNNER_TEMP/vst3build" --target validator
+          echo "VALIDATOR=$(find "$RUNNER_TEMP/vst3build" -type f -name validator -perm -u+x | head -1)" >> "$GITHUB_ENV"
+      - name: VST3-Validator ausführen
+        run: |
+          "$VALIDATOR" "target/bundled/thisismade CLA-1.vst3" 2>&1 | tee validator.log
+          grep -E "Result: [0-9]+ tests passed, 0 tests failed" validator.log
+
+      - name: pluginval (Strenge 8)
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/pv.zip" https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -o -q "$RUNNER_TEMP/pv.zip" -d "$RUNNER_TEMP/pv"
+          xvfb-run -a "$RUNNER_TEMP/pv/pluginval" --strictness-level 8 --validate-in-process \
+            --timeout-ms 300000 --output-dir "$PWD/pluginval-logs" \
+            --validate "$PWD/target/bundled/thisismade CLA-1.vst3"
+
+      - name: Screenshot der Oberfläche (Standalone, Xvfb)
+        run: |
+          cargo build --release --bin thisismade-cla-1-standalone
+          xvfb-run -a -s "-screen 0 1000x490x24" bash -c '
+            ./target/release/thisismade-cla-1-standalone --backend dummy & PID=$!
+            sleep 6; import -window root screenshot-ci.png; kill $PID || true'
+          convert screenshot-ci.png -trim +repage screenshot-ci.png || true
+        continue-on-error: true
+
+      - name: .deb bauen
+        run: bash packaging/build-deb.sh
+      - name: .deb installieren und prüfen
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          test -f "/usr/lib/vst3/thisismade CLA-1.vst3/Contents/x86_64-linux/thisismade CLA-1.so"
+          dpkg -L thisismade-cla-1
+          sudo apt-get remove -y thisismade-cla-1
+      - name: VST3 als Archiv
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tar -C target/bundled -czf "dist/thisismade-CLA-1-$VERSION-linux-x86_64-vst3.tar.gz" "thisismade CLA-1.vst3"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-checks
+          path: |
+            screenshot-ci.png
+            validator.log
+            pluginval-logs/
+
+  macos:
+    name: macOS – Universal-VST3, .pkg, .dmg (+ pluginval)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: DSP-Tests
+        run: cargo test --release -p cla1_dsp
+      - name: Bauen, signieren (ad hoc), .pkg und .dmg
+        run: bash packaging/build-macos.sh
+      - name: Architekturen prüfen
+        run: lipo -info "target/bundled/thisismade CLA-1.vst3/Contents/MacOS/thisismade CLA-1"
+      - name: pluginval (Strenge 8)
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/pv.zip" https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -o -q "$RUNNER_TEMP/pv.zip" -d "$RUNNER_TEMP/pv"
+          "$RUNNER_TEMP/pv/pluginval.app/Contents/MacOS/pluginval" --strictness-level 8 --validate-in-process \
+            --skip-gui-tests --timeout-ms 300000 --validate "$PWD/target/bundled/thisismade CLA-1.vst3"
+      - name: VST3 als Archiv
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          (cd target/bundled && ditto -c -k --keepParent "thisismade CLA-1.vst3" "$GITHUB_WORKSPACE/dist/thisismade-CLA-1-$VERSION-macOS-vst3.zip")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
+  release:
+    name: GitHub-Release
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: thisismade CLA-1 ${{ inputs.release_tag || github.ref_name }}
+          make_latest: true
+          body_path: RELEASE_NOTES.md
+          files: |
+            artifacts/linux/*
+            artifacts/macos/*
+            artifacts/linux-checks/screenshot-ci.png

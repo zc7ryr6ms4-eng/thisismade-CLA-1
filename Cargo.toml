@@ -1,0 +1,35 @@
+[workspace]
+members = ["dsp", "xtask"]
+resolver = "2"
+
+[package]
+name = "thisismade_cla1"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.80"
+license = "BSD-3-Clause"
+description = "thisismade CLA-1 – optischer Leveling-Verstärker als VST3-Plugin (Rust)"
+repository = "https://github.com/zc7ryr6ms4-eng/thisismade-CLA-1"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+# Standalone-Fassung (nur für Tests und Screenshots in der CI)
+[[bin]]
+name = "thisismade-cla-1-standalone"
+path = "src/main.rs"
+
+[dependencies]
+cla1_dsp = { path = "dsp" }
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", features = ["assert_process_allocs", "standalone"] }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"

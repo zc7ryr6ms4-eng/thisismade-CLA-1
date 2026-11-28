@@ -1,0 +1,9 @@
+[package]
+name = "cla1_dsp"
+version = "1.0.0"
+edition = "2021"
+license = "BSD-3-Clause"
+description = "thisismade CLA-1 – Audio-Kern des optischen Leveling-Verstärkers (ohne Abhängigkeiten)"
+publish = false
+
+[dependencies]
