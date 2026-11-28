@@ -7,6 +7,10 @@ on:
         description: "Release, an das das Bild angehängt wird"
         required: true
         default: "v1.0.0"
+      name:
+        description: "Dateiname des Bildes"
+        required: true
+        default: "thisismade-CLA-1-vorschau.png"
 
 permissions:
   contents: write
@@ -24,8 +28,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Oberfläche rendern (ohne GPU)
-        run: cargo run --release -p cla1_render -- thisismade-CLA-1-vorschau.png 2
+        run: cargo run --release -p cla1_render -- "${{ inputs.name }}" 2
       - name: An das Release hängen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release_tag }}" thisismade-CLA-1-vorschau.png --clobber
+        run: gh release upload "${{ inputs.release_tag }}" "${{ inputs.name }}" --clobber

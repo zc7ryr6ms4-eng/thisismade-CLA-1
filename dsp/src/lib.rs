@@ -66,11 +66,13 @@ pub struct Settings {
     pub emphasis: f64,
     /// Trocken/Nass 0–1.
     pub mix: f64,
+    /// AUTO GAIN 0 = aus, 1 = an: gleicht die mittlere Pegelreduktion langsam (τ ≈ 1,5 s) aus.
+    pub auto_gain: f64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { peak_reduction: 40.0, gain_db: 0.0, limit: 0.0, emphasis: 0.0, mix: 1.0 }
+        Self { peak_reduction: 40.0, gain_db: 0.0, limit: 0.0, emphasis: 0.0, mix: 1.0, auto_gain: 0.0 }
     }
 }
 
@@ -156,6 +158,7 @@ pub struct Leveler {
     a_mem_up: f64,
     a_mem_down: f64,
     a_mode: f64,
+    a_auto: f64,
     hp_a: f64,
     lf_a: f64,
     xf_a: f64,
@@ -167,6 +170,8 @@ pub struct Leveler {
     c_slow: f64,    // langsamer Teil der Zelle
     memory: f64,    // 0…1, wie lange/stark geregelt wurde
     n: f64,         // geglätteter Exponent (COMPRESS↔LIMIT)
+    auto_db: f64,   // AUTO GAIN: mittlere Pegelreduktion in dB (geglättet)
+    auto_on: f64,   // geglätteter Schalter
     hp_x1: [f64; MAX_CH],
     hp_y1: [f64; MAX_CH],
     lf_x1: [f64; MAX_CH],
@@ -188,6 +193,7 @@ impl Leveler {
             a_mem_up: 0.0,
             a_mem_down: 0.0,
             a_mode: 0.0,
+            a_auto: 0.0,
             hp_a: 0.0,
             lf_a: 0.0,
             xf_a: 0.0,
@@ -198,6 +204,8 @@ impl Leveler {
             c_slow: 0.0,
             memory: 0.0,
             n: N_COMPRESS,
+            auto_db: 0.0,
+            auto_on: 0.0,
             hp_x1: [0.0; MAX_CH],
             hp_y1: [0.0; MAX_CH],
             lf_x1: [0.0; MAX_CH],
@@ -221,6 +229,7 @@ impl Leveler {
         self.a_mem_up = coef(3.0, fs);
         self.a_mem_down = coef(10.0, fs);
         self.a_mode = coef(0.030, fs);
+        self.a_auto = coef(1.5, fs);
         // Einpol-Hochpass ~1,5 kHz für die HF-Emphasis
         let w = 2.0 * std::f64::consts::PI * 1500.0 / fs;
         self.hp_a = 1.0 / (1.0 + w);
@@ -252,6 +261,11 @@ impl Leveler {
         (c / (1.0 + c)).clamp(0.0, 1.0)
     }
 
+    /// Aktuelle AUTO-GAIN-Anhebung in dB (für die Anzeige).
+    pub fn auto_gain_db(&self) -> f64 {
+        self.auto_db * self.auto_on
+    }
+
     /// Gedächtnis der Zelle 0…1 (für die Anzeige).
     pub fn memory(&self) -> f64 {
         self.memory
@@ -277,7 +291,10 @@ impl Leveler {
         }
         let sc_gain = Settings::sidechain_gain(s.peak_reduction);
         let emph = s.emphasis.clamp(0.0, 100.0) / 100.0 * 3.0; // bis +12 dB
-        let makeup = db_to_lin(s.gain_db);
+        // AUTO GAIN: langsam gemittelte Pegelreduktion zurückgeben (vor der Röhre, wie Make-up)
+        self.auto_db += (self.gain_reduction_db() - self.auto_db) * self.a_auto;
+        self.auto_on += (s.auto_gain.clamp(0.0, 1.0) - self.auto_on) * self.a_mode;
+        let makeup = db_to_lin(s.gain_db + self.auto_db * self.auto_on);
         let mix = s.mix.clamp(0.0, 1.0);
         let n_target = N_COMPRESS + (N_LIMIT - N_COMPRESS) * s.limit.clamp(0.0, 1.0);
         self.n += (n_target - self.n) * self.a_mode;
@@ -574,7 +591,7 @@ mod tests {
     #[test]
     fn stable_with_extreme_input() {
         let mut l = Leveler::new(44100.0);
-        let s = Settings { peak_reduction: 100.0, limit: 1.0, emphasis: 100.0, gain_db: 30.0, mix: 1.0 };
+        let s = Settings { peak_reduction: 100.0, limit: 1.0, emphasis: 100.0, gain_db: 30.0, mix: 1.0, auto_gain: 1.0 };
         let mut lcg = 1u32;
         for _ in 0..200_000 {
             lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -769,5 +786,37 @@ mod review_fixes {
         println!("nach 30 s starker Regelung: memory {m:.2}, volle Release {t:.1} s");
         assert!(m > 0.8);
         assert!(t > 8.0 && t < 18.0);
+    }
+}
+
+#[cfg(test)]
+mod auto_gain_tests {
+    use super::*;
+    const FS: f64 = 48000.0;
+
+    fn out_level_db(auto: f64) -> (f64, f64) {
+        let mut l = Leveler::new(FS);
+        let s = Settings { peak_reduction: 70.0, auto_gain: auto, ..Default::default() };
+        let n = (FS * 8.0) as usize;
+        let (mut ei, mut eo) = (0.0, 0.0);
+        for i in 0..n {
+            let x = 0.2 * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / FS).sin();
+            let mut f = [x as f32];
+            l.process_frame(&mut f, &s);
+            if i > n * 3 / 4 {
+                ei += x * x;
+                eo += (f[0] as f64).powi(2);
+            }
+        }
+        (10.0 * (eo / ei).log10(), l.auto_gain_db())
+    }
+
+    #[test]
+    fn auto_gain_restores_level() {
+        let (off, _) = out_level_db(0.0);
+        let (on, a) = out_level_db(1.0);
+        println!("Ausgang ggü. Eingang: AUTO aus {off:.2} dB, an {on:.2} dB (Anhebung {a:.2} dB)");
+        assert!(off < -6.0);
+        assert!(on.abs() < 1.0);
     }
 }
