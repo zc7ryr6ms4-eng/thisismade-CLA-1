@@ -5,6 +5,11 @@ im Design des [thisismade CDP-2](https://github.com/zc7ryr6ms4-eng/thisismade-CD
 Klanglich und technisch orientiert am klassischen Opto-Leveler aus den 1960ern (LA-2A-Prinzip):
 zwei Knöpfe, eine leuchtende Zelle, und es klingt fast immer gut.
 
+![thisismade CLA-1 – Oberfläche](data/thisismade-CLA-1.jpg)
+
+*Die echte Oberfläche, gerendert aus dem Plugin-Code (`cargo run --release -p cla1_render -- bild.png`),
+mit Beispielwerten: 7,5 dB Gain Reduction.*
+
 ## Installieren
 
 Unter [**Releases**](../../releases/latest) liegen die fertigen Pakete:
@@ -80,7 +85,8 @@ Ein Tag `v*` (oder „Run workflow“ mit Tag) veröffentlicht ein Release mit a
 * `dsp/` – Audio-Kern ohne Abhängigkeiten (T4-Zelle, Sidechain, Röhre, Übertrager) mit Tests
 * `src/lib.rs` – Plugin (nih-plug): Parameter, Bypass, Messwerte
 * `src/editor.rs` – Oberfläche im CDP-2-Design (egui)
-* `standalone/` – Standalone-Fassung (nur für Tests/Screenshots)
+* `standalone/` – Standalone-Fassung (nur für Tests)
+* `render/` – rendert die Oberfläche ohne GPU als Bild (`data/thisismade-CLA-1.jpg`)
 * `packaging/` – `.deb` (Linux), `.pkg` + `.dmg` (macOS)
 
 ## Lizenz
