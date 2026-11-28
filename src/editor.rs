@@ -280,8 +280,6 @@ fn vu_meter(p: &Painter, d: Rect, value: f32, mode_label: &str, limit: bool, byp
         let a = ang(db);
         line(&pc, polar(pivot, rr, a), polar(pivot, rr + 3.5, a), pal::RED_DIM, 0.8);
     }
-    sans(&pc, "−", polar(pivot, rr + 16.0, ang(-20.0) - 0.05), 13.0, pal::RED, Align2::CENTER_CENTER);
-    sans(&pc, "+", polar(pivot, rr + 16.0, ang(3.0) + 0.05), 13.0, pal::ORANGE, Align2::CENTER_CENTER);
 
     // Beschriftung
     sans(&pc, "VU", pos2(face.center().x, face.top() + face.height() * 0.55), 22.0, pal::RED_DIM, Align2::CENTER_CENTER);
@@ -303,15 +301,13 @@ fn vu_meter(p: &Painter, d: Rect, value: f32, mode_label: &str, limit: bool, byp
     seg(d.left() + 84.0, !limit && !bypassed);
     sans(p, "LIMIT", pos2(d.left() + 104.0, y), 9.0, lbl_col(limit && !bypassed), Align2::LEFT_CENTER);
     seg(d.left() + 146.0, limit && !bypassed);
-    sans(p, "BYPASS", pos2(d.left() + 166.0, y), 9.0, lbl_col(bypassed), Align2::LEFT_CENTER);
-    seg(d.left() + 216.0, bypassed);
     mono(p, &format!("GR {gr:>4.1} dB"), pos2(d.right() - 16.0, y), 10.0, pal::RED, Align2::RIGHT_CENTER);
 }
 
 // ------------------------------------------------------------------ Kippschalter / Wahlschalter
 /// Kippschalter im COD-Stil: Schlitz mit weißem Hebelknopf; `up` = obere Stellung.
 fn toggle_switch(ui: &mut egui::Ui, id: &str, c: Pos2, up: bool, top: &str, bottom: &str) -> bool {
-    let slot = Rect::from_center_size(c, vec2(28.0, 64.0));
+    let slot = Rect::from_center_size(c, vec2(28.0, 56.0));
     let resp = ui.interact(slot.expand2(vec2(30.0, 22.0)), Id::new(id), Sense::click());
     let p = ui.painter();
     p.rect_filled(slot.translate(vec2(0.0, 2.0)), 14.0, Color32::from_black_alpha(13));
@@ -328,7 +324,7 @@ fn toggle_switch(ui: &mut egui::Ui, id: &str, c: Pos2, up: bool, top: &str, bott
 
 /// Drei-Stufen-Drehschalter für die Anzeige: +10 links, GR oben, +4 rechts.
 fn meter_selector(ui: &mut egui::Ui, setter: &ParamSetter, param: &EnumParam<MeterMode>, c: Pos2) {
-    let r = 22.0;
+    let r = 18.0;
     let opts = [
         (MeterMode::Plus10, -55.0f32, "+10"),
         (MeterMode::GainReduction, 0.0, "gr"),
@@ -342,7 +338,7 @@ fn meter_selector(ui: &mut egui::Ui, setter: &ParamSetter, param: &EnumParam<Met
     }
     for (m, deg, lbl) in opts {
         let a = (deg - 90.0).to_radians();
-        let lp = polar(c, r + 22.0, a);
+        let lp = polar(c, r + 20.0, a);
         let lr = Rect::from_center_size(lp, vec2(34.0, 20.0));
         if ui.interact(lr, Id::new(("sel", lbl)), Sense::click()).clicked() {
             set_enum(setter, param, m);
@@ -399,8 +395,8 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         for x in [x1, x2, x3, x4] {
             line(p, pos2(x, 80.0), pos2(x, panel.bottom() - 14.0), pal::LINE, 1.0);
         }
-        line(p, pos2(panel.left() + 14.0, 276.0), pos2(x1, 276.0), pal::LINE, 1.0);
-        line(p, pos2(x4, 276.0), pos2(panel.right() - 14.0, 276.0), pal::LINE, 1.0);
+        line(p, pos2(panel.left() + 14.0, 292.0), pos2(x1, 292.0), pal::LINE, 1.0);
+        line(p, pos2(x4, 292.0), pos2(panel.right() - 14.0, 292.0), pal::LINE, 1.0);
 
         // Kopf
         sans(p, "thisismade", pos2(36.0, 40.0), 30.0, pal::INK, Align2::LEFT_CENTER);
@@ -420,8 +416,8 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         section(p, pos2(x1 + 16.0, 98.0), "01", "GAIN  dB");
         section(p, pos2(x3 + 16.0, 98.0), "02", "PEAK REDUCTION");
         section(p, pos2(x4 + 16.0, 98.0), "05", "METER");
-        section(p, pos2(28.0, 292.0), "04", "EMPHASIS");
-        section(p, pos2(x4 + 16.0, 292.0), "07", "MIX  %");
+        section(p, pos2(28.0, 306.0), "04", "EMPHASIS");
+        section(p, pos2(x4 + 16.0, 306.0), "07", "MIX  %");
 
         // T4-Zelle als Lampe unter dem VU-Meter
         let lc = pos2(500.0, 344.0);
@@ -456,10 +452,10 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         let next = if mode == Mode::Limit { Mode::Compress } else { Mode::Limit };
         set_enum(setter, &params.mode, next);
     }
-    if toggle_switch(ui, "power", pos2(1012.0, 220.0), !bypassed, "on", "power") {
+    if toggle_switch(ui, "power", pos2(1012.0, 238.0), !bypassed, "on", "power") {
         toggle(setter, &params.bypass);
     }
-    meter_selector(ui, setter, &params.meter, pos2(1012.0, 148.0));
+    meter_selector(ui, setter, &params.meter, pos2(1012.0, 160.0));
     if button(ui, "auto", Rect::from_min_size(pos2(w - 290.0, 22.0), vec2(126.0, 36.0)), "auto gain", auto_on) {
         toggle(setter, &params.auto_gain);
     }
@@ -490,6 +486,6 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         21,
         &pr_txt,
     );
-    knob_small(ui, setter, &params.emphasis, "k_emph", pos2(88.0, 340.0), ("flat", "hf"));
-    knob_small(ui, setter, &params.mix, "k_mix", pos2(1012.0, 340.0), ("dry", "wet"));
+    knob_small(ui, setter, &params.emphasis, "k_emph", pos2(88.0, 348.0), ("flat", "hf"));
+    knob_small(ui, setter, &params.mix, "k_mix", pos2(1012.0, 348.0), ("dry", "wet"));
 }
