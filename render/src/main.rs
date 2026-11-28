@@ -91,6 +91,7 @@ fn main() {
     meters.memory.store(0.35);
     meters.out_db.store(-19.0);
     meters.in_db.store(-12.0);
+    meters.auto_db.store(6.8);
 
     let host = NoHost;
     let setter = ParamSetter::new(&host);
