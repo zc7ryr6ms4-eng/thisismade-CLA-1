@@ -38,6 +38,8 @@ pub struct Meters {
     pub light: AtomicF32,
     /// Gedächtnis der Zelle 0…1
     pub memory: AtomicF32,
+    /// aktuelle AUTO-GAIN-Anhebung in dB
+    pub auto_db: AtomicF32,
 }
 
 impl Default for Meters {
@@ -48,6 +50,7 @@ impl Default for Meters {
             in_db: AtomicF32::new(-100.0),
             light: AtomicF32::new(0.0),
             memory: AtomicF32::new(0.0),
+            auto_db: AtomicF32::new(0.0),
         }
     }
 }
@@ -92,6 +95,8 @@ pub struct Cla1Params {
     pub mix: FloatParam,
     #[id = "meter"]
     pub meter: EnumParam<MeterMode>,
+    #[id = "auto"]
+    pub auto_gain: BoolParam,
     #[id = "bypass"]
     pub bypass: BoolParam,
 }
@@ -126,6 +131,7 @@ impl Default for Cla1Params {
                 .with_unit(" %")
                 .with_step_size(0.1),
             meter: EnumParam::new("Meter", MeterMode::GainReduction).non_automatable(),
+            auto_gain: BoolParam::new("Auto Gain", false),
             bypass: BoolParam::new("Bypass", false).make_bypass(),
         }
     }
@@ -236,6 +242,7 @@ impl Plugin for Cla1 {
         let p = &self.params;
         let limit_target = if p.mode.value() == Mode::Limit { 1.0 } else { 0.0 };
         let bypass_target = if p.bypass.value() { 1.0f32 } else { 0.0 };
+        let auto_gain = if p.auto_gain.value() { 1.0 } else { 0.0 };
 
         for mut frame in buffer.iter_samples() {
             let nch = frame.len().min(2);
@@ -253,6 +260,7 @@ impl Plugin for Cla1 {
                 limit: limit_target,
                 emphasis: p.emphasis.smoothed.next() as f64,
                 mix: p.mix.smoothed.next() as f64 / 100.0,
+                auto_gain,
             };
             self.leveler.process_frame(&mut wet[..nch], &s);
 
@@ -287,6 +295,7 @@ impl Plugin for Cla1 {
             m.out_db.store(20.0 * vout.max(1e-6).log10());
             m.light.store(self.leveler.cell_light() as f32 * (1.0 - self.bypass_mix));
             m.memory.store(self.leveler.memory() as f32);
+            m.auto_db.store(self.leveler.auto_gain_db() as f32);
         }
 
         ProcessStatus::Normal
