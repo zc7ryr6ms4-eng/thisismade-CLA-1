@@ -78,6 +78,29 @@ pub enum MeterMode {
     Plus10,
 }
 
+#[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Oversampling {
+    #[id = "1x"]
+    #[name = "1x"]
+    X1,
+    #[id = "2x"]
+    #[name = "2x"]
+    X2,
+    #[id = "4x"]
+    #[name = "4x"]
+    X4,
+}
+
+impl Oversampling {
+    pub fn factor(self) -> usize {
+        match self {
+            Oversampling::X1 => 1,
+            Oversampling::X2 => 2,
+            Oversampling::X4 => 4,
+        }
+    }
+}
+
 #[derive(Params)]
 pub struct Cla1Params {
     #[persist = "editor-state"]
@@ -97,6 +120,8 @@ pub struct Cla1Params {
     pub meter: EnumParam<MeterMode>,
     #[id = "auto"]
     pub auto_gain: BoolParam,
+    #[id = "os"]
+    pub oversampling: EnumParam<Oversampling>,
     #[id = "bypass"]
     pub bypass: BoolParam,
 }
@@ -132,6 +157,7 @@ impl Default for Cla1Params {
                 .with_step_size(0.1),
             meter: EnumParam::new("Meter", MeterMode::GainReduction).non_automatable(),
             auto_gain: BoolParam::new("Auto Gain", false),
+            oversampling: EnumParam::new("Oversampling", Oversampling::X1).non_automatable(),
             bypass: BoolParam::new("Bypass", false).make_bypass(),
         }
     }
@@ -214,11 +240,13 @@ impl Plugin for Cla1 {
         &mut self,
         _audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        _context: &mut impl InitContext<Self>,
+        context: &mut impl InitContext<Self>,
     ) -> bool {
         let fs = buffer_config.sample_rate;
         self.leveler.set_sample_rate(fs as f64);
+        self.leveler.set_oversampling(self.params.oversampling.value().factor());
         self.leveler.reset();
+        context.set_latency_samples(self.leveler.latency() as u32);
         // Bypass in 20 ms überblenden; VU: τ = 45 ms je Stufe
         self.bypass_step = 1.0 / (0.020 * fs);
         self.vu_coef = 1.0 - (-1.0 / (0.045 * fs)).exp();
@@ -237,8 +265,14 @@ impl Plugin for Cla1 {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        // Oversampling umschalten (alloziert nicht) und neue Latenz melden
+        let os = self.params.oversampling.value().factor();
+        if os != self.leveler.oversampling() {
+            self.leveler.set_oversampling(os);
+            context.set_latency_samples(self.leveler.latency() as u32);
+        }
         let p = &self.params;
         let limit_target = if p.mode.value() == Mode::Limit { 1.0 } else { 0.0 };
         let bypass_target = if p.bypass.value() { 1.0f32 } else { 0.0 };
@@ -262,7 +296,8 @@ impl Plugin for Cla1 {
                 mix: p.mix.smoothed.next() as f64 / 100.0,
                 auto_gain,
             };
-            self.leveler.process_frame(&mut wet[..nch], &s);
+            // trockenes Signal kommt latenzausgeglichen zurück (phasengleicher Bypass)
+            self.leveler.process_frame_with_dry(&mut wet[..nch], &s, &mut dry[..nch]);
 
             // weicher Bypass
             if self.bypass_mix < bypass_target {
