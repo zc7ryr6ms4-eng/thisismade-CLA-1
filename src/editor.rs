@@ -157,7 +157,7 @@ fn knob<P: Param>(
         line(p, polar(c, r + 7.0, a), polar(c, r + 13.0, a), if lit { pal::ORANGE } else { pal::TICK_OFF }, 1.6);
     }
     for (t, lbl) in marks {
-        mono(p, lbl, polar(c, r + 25.0, knob_angle(*t)), 10.5, pal::INK_SOFT, Align2::CENTER_CENTER);
+        mono(p, lbl, polar(c, r + 26.0, knob_angle(*t)), 10.0, pal::INK_SOFT, Align2::CENTER_CENTER);
     }
     // Kappe: Schatten, Fläche, Rand, innerer Ring
     p.circle_filled(c + vec2(0.0, 3.0), r, Color32::from_black_alpha(18));
@@ -356,6 +356,21 @@ fn meter_selector(ui: &mut egui::Ui, setter: &ParamSetter, param: &EnumParam<Met
     line(p, polar(c, r * 0.3, a), polar(c, r * 0.88, a), pal::ORANGE, 3.0);
 }
 
+/// Skala 0 … 100 in Zehnerschritten für GAIN und PEAK REDUCTION.
+const SCALE_0_100: [(f32, &str); 11] = [
+    (0.0, "0"),
+    (0.1, "10"),
+    (0.2, "20"),
+    (0.3, "30"),
+    (0.4, "40"),
+    (0.5, "50"),
+    (0.6, "60"),
+    (0.7, "70"),
+    (0.8, "80"),
+    (0.9, "90"),
+    (1.0, "100"),
+];
+
 // ------------------------------------------------------------------ Gesamtbild
 fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamSetter) {
     let w = WIDTH as f32;
@@ -413,7 +428,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         sans(p, &txt, ro.center(), 15.0, if lit { pal::RED } else { pal::RED_DIM }, Align2::CENTER_CENTER);
 
         section(p, pos2(28.0, 98.0), "03", "MODE");
-        section(p, pos2(x1 + 16.0, 98.0), "01", "GAIN  dB");
+        section(p, pos2(x1 + 16.0, 98.0), "01", "GAIN");
         section(p, pos2(x3 + 16.0, 98.0), "02", "PEAK REDUCTION");
         section(p, pos2(x4 + 16.0, 98.0), "05", "METER");
         section(p, pos2(28.0, 306.0), "04", "EMPHASIS");
@@ -470,7 +485,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         "k_gain",
         pos2((x1 + x2) / 2.0, ky),
         62.0,
-        &[(0.0, "-10"), (0.25, "0"), (0.5, "10"), (0.75, "20"), (1.0, "30")],
+        &SCALE_0_100,
         21,
         &gain_txt,
     );
@@ -482,7 +497,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         "k_peak",
         pos2((x3 + x4) / 2.0, ky),
         62.0,
-        &[(0.0, "0"), (0.2, "20"), (0.4, "40"), (0.6, "60"), (0.8, "80"), (1.0, "100")],
+        &SCALE_0_100,
         21,
         &pr_txt,
     );
