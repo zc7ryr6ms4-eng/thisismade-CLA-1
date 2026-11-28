@@ -5,7 +5,7 @@
 //! des thisismade COD-1 (helle Platte, Punktraster, weiße Knöpfe mit orangener Skala,
 //! schwarzes Display mit roter Skala).
 
-use crate::{Cla1Params, MeterMode, Meters, Mode};
+use crate::{Cla1Params, MeterMode, Meters, Mode, Oversampling};
 use cla1_dsp::Settings;
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{
@@ -474,6 +474,15 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
     if button(ui, "auto", Rect::from_min_size(pos2(w - 290.0, 22.0), vec2(126.0, 36.0)), "auto gain", auto_on) {
         toggle(setter, &params.auto_gain);
     }
+    // Oversampling 1× / 2× / 4×
+    let os = params.oversampling.value();
+    let ob = |i: usize| Rect::from_min_size(pos2(500.0 + i as f32 * 76.0, 22.0), vec2(66.0, 36.0));
+    for (i, (v, lbl)) in [(Oversampling::X1, "1×"), (Oversampling::X2, "2×"), (Oversampling::X4, "4×")].into_iter().enumerate() {
+        if button(ui, &format!("os{i}"), ob(i), lbl, os == v) {
+            set_enum(setter, &params.oversampling, v);
+        }
+    }
+    sans(ui.painter(), "oversampling", pos2(492.0, 40.0), 11.0, pal::LABEL, Align2::RIGHT_CENTER);
 
     // ---- Knöpfe
     let ky = 186.0;
