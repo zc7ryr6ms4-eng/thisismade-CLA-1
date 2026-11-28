@@ -23,6 +23,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod oversampling;
+use oversampling::Oversampler;
+
+/// Längste Latenz (4×) + Reserve für die Dry-Verzögerung.
+const MAX_DELAY: usize = 64;
+
 /// Höchstzahl der Kanäle.
 pub const MAX_CH: usize = 2;
 
@@ -178,6 +184,11 @@ pub struct Leveler {
     lf_y1: [f64; MAX_CH],
     flux: [f64; MAX_CH],
     tube: [Tube; MAX_CH],
+    os: [Oversampler; MAX_CH],
+    xf_a_os: [f64; 3], // Übertrager-Koeffizient für 1×, 2×, 4×
+    dry_buf: [[f64; MAX_DELAY]; MAX_CH],
+    dry_pos: usize,
+    latency: usize,
     dc_x1: [f64; MAX_CH],
     dc_y1: [f64; MAX_CH],
 }
@@ -212,6 +223,11 @@ impl Leveler {
             lf_y1: [0.0; MAX_CH],
             flux: [0.0; MAX_CH],
             tube: [Tube::default(); MAX_CH],
+            os: [Oversampler::new(), Oversampler::new()],
+            xf_a_os: [0.0; 3],
+            dry_buf: [[0.0; MAX_DELAY]; MAX_CH],
+            dry_pos: 0,
+            latency: 0,
             dc_x1: [0.0; MAX_CH],
             dc_y1: [0.0; MAX_CH],
         };
@@ -236,7 +252,9 @@ impl Leveler {
         // Sidechain-Kopplung: Hochpass ~30 Hz (Tiefbass steuert kaum)
         self.lf_a = 1.0 / (1.0 + 2.0 * std::f64::consts::PI * 30.0 / fs);
         // Übertrager: magnetischer Fluss ≈ Tiefpass ~25 Hz des Signals
-        self.xf_a = coef(1.0 / (2.0 * std::f64::consts::PI * 25.0), fs);
+        let tau = 1.0 / (2.0 * std::f64::consts::PI * 25.0);
+        self.xf_a_os = [coef(tau, fs), coef(tau, 2.0 * fs), coef(tau, 4.0 * fs)];
+        self.xf_a = self.xf_a_os[Self::os_index(self.os[0].factor())];
         // DC-Blocker ~5 Hz
         self.dc_r = 1.0 - 2.0 * std::f64::consts::PI * 5.0 / fs;
     }
@@ -247,7 +265,41 @@ impl Leveler {
 
     pub fn reset(&mut self) {
         let fs = self.fs;
+        let factor = self.os[0].factor();
         *self = Self::new(fs);
+        self.set_oversampling(factor);
+    }
+
+    fn os_index(factor: usize) -> usize {
+        match factor {
+            1 => 0,
+            2 => 1,
+            _ => 2,
+        }
+    }
+
+    /// Oversampling 1×, 2× oder 4× für Röhrenstufe und Übertrager. Leert deren Puffer
+    /// (nicht im Audio-Thread aufrufen, wenn Knackfreiheit wichtig ist – alloziert aber nicht).
+    pub fn set_oversampling(&mut self, factor: usize) {
+        for o in &mut self.os {
+            o.set_factor(factor);
+        }
+        let f = self.os[0].factor();
+        self.xf_a = self.xf_a_os[Self::os_index(f)];
+        self.latency = self.os[0].latency();
+        self.flux = [0.0; MAX_CH];
+        self.tube = [Tube::default(); MAX_CH];
+        self.dry_buf = [[0.0; MAX_DELAY]; MAX_CH];
+        self.dry_pos = 0;
+    }
+
+    pub fn oversampling(&self) -> usize {
+        self.os[0].factor()
+    }
+
+    /// Latenz in Abtastwerten (durch das Oversampling).
+    pub fn latency(&self) -> usize {
+        self.latency
     }
 
     /// Aktuelle Pegelreduktion in dB (≥ 0).
@@ -285,6 +337,14 @@ impl Leveler {
     /// Verarbeitet einen Frame (1 oder 2 Kanäle) in place.
     #[inline]
     pub fn process_frame(&mut self, frame: &mut [f32], s: &Settings) {
+        let mut dry = [0.0f32; MAX_CH];
+        self.process_frame_with_dry(frame, s, &mut dry);
+    }
+
+    /// Wie `process_frame`, liefert zusätzlich das um die Latenz verzögerte Eingangssignal
+    /// (für einen phasengleichen Bypass im Plugin).
+    #[inline]
+    pub fn process_frame_with_dry(&mut self, frame: &mut [f32], s: &Settings, dry_out: &mut [f32]) {
         let nch = frame.len().min(MAX_CH);
         if nch == 0 {
             return;
@@ -358,20 +418,34 @@ impl Leveler {
             self.reset();
         }
 
-        // 5) Röhrenstufe, Übertrager, DC-Blocker, Mix
+        // 5) Röhrenstufe + Übertrager (optional überabgetastet), DC-Blocker, Mix
+        let lat = self.latency;
+        let xf_a = self.xf_a;
+        let wp = self.dry_pos;
+        let rp = (wp + MAX_DELAY - lat) % MAX_DELAY;
+        self.dry_pos = (wp + 1) % MAX_DELAY;
         for ch in 0..nch {
-            let t = self.tube[ch].process(y[ch] * makeup);
-            self.flux[ch] += (t - self.flux[ch]) * self.xf_a;
-            if self.flux[ch].abs() < 1e-30 {
-                self.flux[ch] = 0.0;
-            }
-            let f = self.flux[ch];
-            let v = t - XFMR_K * (f - (f * XFMR_S).tanh() / XFMR_S);
+            let tube = &mut self.tube[ch];
+            let flux = &mut self.flux[ch];
+            let mut stage = |u: f64| {
+                let t = tube.process(u);
+                *flux += (t - *flux) * xf_a;
+                if flux.abs() < 1e-30 {
+                    *flux = 0.0;
+                }
+                let f = *flux;
+                t - XFMR_K * (f - (f * XFMR_S).tanh() / XFMR_S)
+            };
+            let v = self.os[ch].process(y[ch] * makeup, &mut stage);
             let dc = v - self.dc_x1[ch] + self.dc_r * self.dc_y1[ch];
             self.dc_x1[ch] = v;
             self.dc_y1[ch] = if dc.abs() < 1e-20 { 0.0 } else { dc };
-            let dry = frame[ch] as f64;
-            let dry = if dry.is_finite() { dry } else { 0.0 };
+            let x = frame[ch] as f64;
+            self.dry_buf[ch][wp] = if x.is_finite() { x } else { 0.0 };
+            let dry = self.dry_buf[ch][rp];
+            if ch < dry_out.len() {
+                dry_out[ch] = dry as f32;
+            }
             frame[ch] = (dry + (dc - dry) * mix) as f32;
         }
     }
@@ -818,5 +892,92 @@ mod auto_gain_tests {
         println!("Ausgang ggü. Eingang: AUTO aus {off:.2} dB, an {on:.2} dB (Anhebung {a:.2} dB)");
         assert!(off < -6.0);
         assert!(on.abs() < 1.0);
+    }
+}
+
+#[cfg(test)]
+mod oversampling_tests {
+    use super::*;
+
+    fn gain_db(fs: f64, factor: usize, freq: f64, mix: f64) -> f64 {
+        let mut l = Leveler::new(fs);
+        l.set_oversampling(factor);
+        let s = Settings { peak_reduction: 0.0, mix, ..Default::default() };
+        let n = (fs * 0.4) as usize;
+        let (mut ei, mut eo) = (0.0, 0.0);
+        for i in 0..n {
+            let x = 0.05 * (2.0 * std::f64::consts::PI * freq * i as f64 / fs).sin();
+            let mut f = [x as f32];
+            l.process_frame(&mut f, &s);
+            if i > n / 4 {
+                ei += x * x;
+                eo += (f[0] as f64).powi(2);
+            }
+        }
+        10.0 * (eo / ei).log10()
+    }
+
+    #[test]
+    fn oversampled_response_flat_and_mix_aligned() {
+        for factor in [2, 4] {
+            for (fs, fmax) in [(44100.0, 19000.0), (48000.0, 20000.0)] {
+                for f in [50.0, 1000.0, 10000.0, fmax] {
+                    let d = gain_db(fs, factor, f, 1.0);
+                    let m = gain_db(fs, factor, f, 0.5);
+                    assert!(d.abs() < 0.3 && m.abs() < 0.3, "{factor}× fs {fs} f {f}: {d:.3} / mix {m:.3}");
+                }
+            }
+        }
+    }
+
+    /// Aliasing: 9 kHz bei 44,1 kHz, heiß angefahren → Spiegelprodukte unterhalb der Grundwelle
+    fn alias_db(factor: usize) -> f64 {
+        let fs = 44100.0;
+        let mut l = Leveler::new(fs);
+        l.set_oversampling(factor);
+        let s = Settings { peak_reduction: 0.0, gain_db: 20.0, ..Default::default() };
+        let n = 1 << 15;
+        let f0 = 9000.0;
+        let mut y = Vec::with_capacity(n);
+        for i in 0..(n + 4096) {
+            let x = 0.9 * (2.0 * std::f64::consts::PI * f0 * i as f64 / fs).sin();
+            let mut f = [x as f32];
+            l.process_frame(&mut f, &s);
+            if i >= 4096 {
+                y.push(f[0] as f64);
+            }
+        }
+        // 3. Harmonische 27 kHz spiegelt auf 17,1 kHz – Pegel per Goertzel relativ zur Grundwelle
+        let goertzel = |freq: f64| {
+            let w = 2.0 * std::f64::consts::PI * freq / fs;
+            let (mut s1, mut s2) = (0.0, 0.0);
+            for (i, &v) in y.iter().enumerate() {
+                let win = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos();
+                let s0 = v * win + 2.0 * w.cos() * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            (s1 * s1 + s2 * s2 - 2.0 * w.cos() * s1 * s2).sqrt()
+        };
+        20.0 * (goertzel(fs - 3.0 * f0) / goertzel(f0)).log10()
+    }
+
+    #[test]
+    fn oversampling_reduces_aliasing() {
+        let a1 = alias_db(1);
+        let a2 = alias_db(2);
+        let a4 = alias_db(4);
+        println!("Aliasing (27 kHz → 17,1 kHz) bei +20 dB Gain: 1× {a1:.1} dBc, 2× {a2:.1} dBc, 4× {a4:.1} dBc");
+        assert!(a2 < a1 - 15.0);
+        assert!(a4 < a1 - 15.0);
+    }
+
+    #[test]
+    fn latency_reported() {
+        let mut l = Leveler::new(48000.0);
+        for (f, lat) in [(1, 0), (2, 47), (4, 52)] {
+            l.set_oversampling(f);
+            assert_eq!(l.latency(), lat);
+        }
     }
 }
