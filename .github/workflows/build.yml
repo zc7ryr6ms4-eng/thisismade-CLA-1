@@ -40,8 +40,11 @@ jobs:
         continue-on-error: true
       - name: Plugin bauen und bündeln (VST3 + CLAP)
         run: cargo xtask bundle thisismade_cla1 --release
-      - name: Inhalt des Bundles
-        run: find target/bundled -maxdepth 4 | sort
+      - name: Inhalt des Bundles und gelinkte Bibliotheken
+        run: |
+          find target/bundled -maxdepth 4 | sort
+          readelf -d "target/bundled/thisismade CLA-1.vst3/Contents/x86_64-linux/thisismade CLA-1.so" | grep NEEDED
+          ! readelf -d "target/bundled/thisismade CLA-1.vst3/Contents/x86_64-linux/thisismade CLA-1.so" | grep -E "libasound|libjack"
 
       - name: Steinberg VST3-Validator bauen
         run: |
@@ -70,7 +73,7 @@ jobs:
         run: |
           cargo build --release --bin thisismade-cla-1-standalone
           export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s "-screen 0 1000x490x24" bash -c '
+          xvfb-run -a -s "-screen 0 1000x490x24 +extension GLX" bash -c '
             ./target/release/thisismade-cla-1-standalone --backend dummy & PID=$!
             sleep 6; import -window root screenshot-ci.png; kill $PID || true'
           convert screenshot-ci.png -trim +repage screenshot-ci.png || true
@@ -101,6 +104,7 @@ jobs:
             screenshot-ci.png
             validator.log
             pluginval-logs/
+            Cargo.lock
 
   macos:
     name: macOS – Universal-VST3, .pkg, .dmg (+ pluginval)
@@ -115,6 +119,11 @@ jobs:
         run: cargo test --release -p cla1_dsp
       - name: Bauen, signieren (ad hoc), .pkg und .dmg
         run: bash packaging/build-macos.sh
+      - name: Bundle-Kennung, Signatur und Architekturen prüfen
+        run: |
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "target/bundled/thisismade CLA-1.vst3/Contents/Info.plist"
+          codesign -dv "target/bundled/thisismade CLA-1.vst3" 2>&1 | head -5
+          pkgutil --payload-files dist/*.pkg | head -20
       - name: Architekturen prüfen
         run: lipo -info "target/bundled/thisismade CLA-1.vst3/Contents/MacOS/thisismade CLA-1"
       - name: pluginval (Strenge 8)
