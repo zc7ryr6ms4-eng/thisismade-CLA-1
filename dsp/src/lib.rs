@@ -29,7 +29,7 @@ pub const MAX_CH: usize = 2;
 /// Bezugspegel der Sidechain (‑20 dBFS) – hier setzt bei PEAK REDUCTION 50 die Regelung ein.
 const SC_REF: f64 = 0.1;
 /// Exponent der Leuchtfolie: Verhältnis ≈ n + 1.
-const N_COMPRESS: f64 = 2.0;
+const N_COMPRESS: f64 = 2.9; // in der Rückkopplung ≈ 3:1 im üblichen Arbeitsbereich
 const N_LIMIT: f64 = 19.0; // ≈ 20:1 – praktisch „unendlich“ wie beim Original
 /// Obergrenze der Zellen-Leitfähigkeit: max. 40 dB Regelung (wie das Original).
 const C_MAX: f64 = 99.0;
@@ -124,15 +124,23 @@ impl Tube {
         (v + TUBE_BIAS).tanh() - TUBE_BIAS.tanh()
     }
 
+    /// ADAA nur auf den nichtlinearen Rest r(v) = f(v)/f'(0) − v: der lineare Anteil bleibt
+    /// unverzögert und ungefiltert (kein Höhenverlust, keine Phasenverschiebung gegenüber Dry).
     #[inline]
     fn process(&mut self, x: f64) -> f64 {
         let v = x * TUBE_DRIVE;
-        let f = Self::antideriv(v);
+        let k = 1.0 / Self::norm();
+        let fr = k * Self::antideriv(v) - 0.5 * v * v;
         let d = v - self.x1;
-        let y = if d.abs() > 1e-6 { (f - self.f1) / d } else { Self::shape(0.5 * (v + self.x1)) };
+        let r = if d.abs() > 1e-6 {
+            (fr - self.f1) / d
+        } else {
+            let m = 0.5 * (v + self.x1);
+            k * Self::shape(m) - m
+        };
         self.x1 = v;
-        self.f1 = f;
-        y / (TUBE_DRIVE * Self::norm())
+        self.f1 = fr;
+        (v + r) / TUBE_DRIVE
     }
 }
 
@@ -209,7 +217,7 @@ impl Leveler {
         self.a_el_att = coef(0.0005, fs); // Leuchtfolie: sehr schnell
         self.a_el_rel = coef(0.005, fs);
         self.a_cell_att = coef(0.030, fs); // Zelle: wirksam ~10 ms Attack (Ziel liegt wegen der Rückkopplung höher)
-        self.a_fast_rel = coef(0.060, fs); // erste Release-Stufe ~60 ms
+        self.a_fast_rel = coef(0.020, fs); // erste Stufe: ~50 % der Regelung in ~60 ms
         self.a_mem_up = coef(3.0, fs);
         self.a_mem_down = coef(10.0, fs);
         self.a_mode = coef(0.030, fs);
@@ -240,7 +248,7 @@ impl Leveler {
 
     /// Helligkeit der Zelle 0…1 (für die Anzeige).
     pub fn cell_light(&self) -> f64 {
-        let c = self.c_fast + self.c_slow;
+        let c = (1.0 + self.c_fast) * (1.0 + self.c_slow) - 1.0;
         (c / (1.0 + c)).clamp(0.0, 1.0)
     }
 
@@ -279,13 +287,20 @@ impl Leveler {
         let mut det = 0.0f64;
         for ch in 0..nch {
             let x = frame[ch] as f64;
+            let x = if x.is_finite() { x } else { 0.0 }; // NaN/Inf dürfen keinen Zustand vergiften
             y[ch] = x * self.g;
             // Kopplung: Tiefbass raus
-            let lf = self.lf_a * (self.lf_y1[ch] + y[ch] - self.lf_x1[ch]);
+            let mut lf = self.lf_a * (self.lf_y1[ch] + y[ch] - self.lf_x1[ch]);
+            if lf.abs() < 1e-30 {
+                lf = 0.0;
+            }
             self.lf_x1[ch] = y[ch];
             self.lf_y1[ch] = lf;
             // HF-Emphasis (R37): s + e·HP(s)
-            let hp = self.hp_a * (self.hp_y1[ch] + lf - self.hp_x1[ch]);
+            let mut hp = self.hp_a * (self.hp_y1[ch] + lf - self.hp_x1[ch]);
+            if hp.abs() < 1e-30 {
+                hp = 0.0;
+            }
             self.hp_x1[ch] = lf;
             self.hp_y1[ch] = hp;
             det = det.max((lf + emph * hp).abs());
@@ -295,15 +310,21 @@ impl Leveler {
         let drive = det * sc_gain;
         let a = if drive > self.el { self.a_el_att } else { self.a_el_rel };
         self.el += (drive - self.el) * a;
+        if self.el < 1e-30 {
+            self.el = 0.0;
+        }
 
         // 3) Licht → Fotozelle (zweistufig, programmabhängig)
         let light = ((self.el / SC_REF).powf(self.n)).min(C_MAX);
-        let half = 0.5 * light;
-        let a_slow_rel = coef(0.25 + 2.75 * self.memory, self.fs); // volle Release ≈ 1–15 s
-        let releasing = half < self.c_slow;
+        // Zwei Teilzellen, jede trägt die Hälfte der Regelung in dB: (1+c_f)(1+c_s) = 1+light
+        let half = (1.0 + light).sqrt() - 1.0;
+        // τ = 0,25 … 3 s (volle Release ≈ 1–15 s); 1/(τ·fs) statt exp() spart Rechenzeit
+        let a_slow_rel = 1.0 / ((0.25 + 2.75 * self.memory) * self.fs);
+        // Hysterese: „loslassen“ erst, wenn das Licht > ~1 dB unter der Zelle liegt
+        let releasing = half.ln_1p() < self.c_slow.ln_1p() - 0.115;
         self.c_fast = Self::cell_step(self.c_fast, half, self.a_cell_att, self.a_fast_rel);
         self.c_slow = Self::cell_step(self.c_slow, half, self.a_cell_att, a_slow_rel);
-        let c = self.c_fast + self.c_slow;
+        let c = (1.0 + self.c_fast) * (1.0 + self.c_slow) - 1.0;
 
         // Gedächtnis: wächst, solange deutlich geregelt wird (> ~1 dB) – bis zu einem Wert, der
         // von der Stärke abhängt (≈ 10 dB → voll); klingt beim Loslassen langsam ab
@@ -316,17 +337,24 @@ impl Leveler {
 
         // 4) Fotowiderstand im Spannungsteiler → neue Dämpfung für den nächsten Abtastwert
         self.g = 1.0 / (1.0 + c);
+        if !self.g.is_finite() {
+            self.reset();
+        }
 
         // 5) Röhrenstufe, Übertrager, DC-Blocker, Mix
         for ch in 0..nch {
             let t = self.tube[ch].process(y[ch] * makeup);
             self.flux[ch] += (t - self.flux[ch]) * self.xf_a;
+            if self.flux[ch].abs() < 1e-30 {
+                self.flux[ch] = 0.0;
+            }
             let f = self.flux[ch];
             let v = t - XFMR_K * (f - (f * XFMR_S).tanh() / XFMR_S);
             let dc = v - self.dc_x1[ch] + self.dc_r * self.dc_y1[ch];
             self.dc_x1[ch] = v;
             self.dc_y1[ch] = if dc.abs() < 1e-20 { 0.0 } else { dc };
             let dry = frame[ch] as f64;
+            let dry = if dry.is_finite() { dry } else { 0.0 };
             frame[ch] = (dry + (dc - dry) * mix) as f32;
         }
     }
@@ -398,7 +426,7 @@ mod tests {
         let rc = ratio(0.0);
         let rl = ratio(1.0);
         println!("Ratio COMPRESS ≈ {rc:.2}:1, LIMIT ≈ {rl:.2}:1");
-        assert!(rc > 2.0 && rc < 4.5, "Compress-Ratio {rc}");
+        assert!(rc > 2.7 && rc < 4.2, "Compress-Ratio {rc}");
         assert!(rl > 10.0, "Limit-Ratio {rl}");
     }
 
@@ -425,7 +453,7 @@ mod tests {
         }
         let t = t63.unwrap();
         println!("Attack (63 % der GR {final_gr:.1} dB): {t:.2} ms");
-        assert!(t > 4.0 && t < 25.0, "Attack {t} ms");
+        assert!(t > 5.0 && t < 15.0, "Attack {t} ms");
     }
 
     #[test]
@@ -646,5 +674,100 @@ mod la2a_traits {
         let (sub, mid) = (gr(25.0), gr(1000.0));
         println!("GR 25 Hz {sub:.2} dB, 1 kHz {mid:.2} dB");
         assert!(sub < mid - 1.0);
+    }
+}
+
+#[cfg(test)]
+mod review_fixes {
+    use super::*;
+    const FS: f64 = 48000.0;
+
+    fn sine_gain_db(freq: f64, fs: f64, mix: f64) -> f64 {
+        let mut l = Leveler::new(fs);
+        let s = Settings { peak_reduction: 0.0, mix, ..Default::default() };
+        let n = (fs * 0.5) as usize;
+        let (mut ei, mut eo) = (0.0, 0.0);
+        for i in 0..n {
+            let x = 0.05 * (2.0 * std::f64::consts::PI * freq * i as f64 / fs).sin();
+            let mut f = [x as f32];
+            l.process_frame(&mut f, &s);
+            if i > n / 4 {
+                ei += x * x;
+                eo += (f[0] as f64).powi(2);
+            }
+        }
+        10.0 * (eo / ei).log10()
+    }
+
+    #[test]
+    fn flat_frequency_response() {
+        for fs in [44100.0, 48000.0, 96000.0] {
+            for f in [20.0, 1000.0, 10000.0, 20000.0] {
+                if f < fs / 2.0 {
+                    let d = sine_gain_db(f, fs, 1.0);
+                    let dm = sine_gain_db(f, fs, 0.5);
+                    println!("fs {fs} f {f}: {d:.3} dB (mix 50 %: {dm:.3} dB)");
+                    assert!(d.abs() < 0.5 && dm.abs() < 0.5, "fs {fs} f {f}: {d} / {dm}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn survives_nan_input() {
+        let mut l = Leveler::new(FS);
+        let s = Settings { peak_reduction: 60.0, ..Default::default() };
+        let mut f = [f32::NAN, f32::INFINITY];
+        l.process_frame(&mut f, &s);
+        for i in 0..48000 {
+            let x = 0.5 * (i as f32 * 0.13).sin();
+            let mut f = [x, x];
+            l.process_frame(&mut f, &s);
+            assert!(f[0].is_finite() && f[1].is_finite());
+        }
+        assert!(l.gain_reduction_db() > 3.0, "Regelung muss weiterlaufen");
+    }
+
+    #[test]
+    fn half_release_in_about_60_ms() {
+        for (amp, secs) in [(0.25, 0.5), (0.5, 1.0)] {
+            let mut l = Leveler::new(FS);
+            let s = Settings { peak_reduction: 70.0, ..Default::default() };
+            for i in 0..(FS * secs) as usize {
+                let mut f = [(amp * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / FS).sin()) as f32];
+                l.process_frame(&mut f, &s);
+            }
+            let gr0 = l.gain_reduction_db();
+            let mut n = 0;
+            while l.gain_reduction_db() > gr0 * 0.5 {
+                let mut f = [0.0f32];
+                l.process_frame(&mut f, &s);
+                n += 1;
+            }
+            let ms = n as f64 / FS * 1000.0;
+            println!("GR {gr0:.1} dB → 50 % nach {ms:.0} ms");
+            assert!(ms > 25.0 && ms < 150.0);
+        }
+    }
+
+    #[test]
+    fn long_heavy_compression_releases_slowly() {
+        let mut l = Leveler::new(FS);
+        let s = Settings { peak_reduction: 80.0, ..Default::default() };
+        for i in 0..(FS * 30.0) as usize {
+            let mut f = [(0.7 * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / FS).sin()) as f32];
+            l.process_frame(&mut f, &s);
+        }
+        let m = l.memory();
+        let mut n = 0;
+        while l.gain_reduction_db() > 0.1 && n < (FS * 60.0) as usize {
+            let mut f = [0.0f32];
+            l.process_frame(&mut f, &s);
+            n += 1;
+        }
+        let t = n as f64 / FS;
+        println!("nach 30 s starker Regelung: memory {m:.2}, volle Release {t:.1} s");
+        assert!(m > 0.8);
+        assert!(t > 8.0 && t < 18.0);
     }
 }

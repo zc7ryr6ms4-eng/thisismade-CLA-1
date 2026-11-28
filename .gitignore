@@ -2,3 +2,4 @@ target/
 dist/
 *.png
 !data/*.png
+dsp/Cargo.lock
