@@ -83,7 +83,7 @@ fn knob_angle(norm: f32) -> f32 {
 /// Pill-Taste wie „open/files/cd“ beim CDP-2; optional mit LED-Quadrat.
 fn pill(p: &Painter, r: Rect, label: &str, active: bool, led: Option<bool>) {
     let rad = r.height() / 2.0;
-    p.rect(r, rad, KEY, Stroke::new(1.0, if active { ORANGE } else { LINE }), StrokeKind::Inside);
+    p.rect(r, rad, KEY, Stroke::new(1.0_f32, if active { ORANGE } else { LINE }), StrokeKind::Inside);
     let col = if active { ORANGE } else { TXT_M };
     match led {
         Some(on) => {
@@ -98,6 +98,7 @@ fn pill(p: &Painter, r: Rect, label: &str, active: bool, led: Option<bool>) {
 }
 
 /// 7-Segment-Ziffer (a–g) als flache Balken.
+#[allow(clippy::too_many_arguments)]
 fn seg_digit(p: &Painter, x: f32, y: f32, w: f32, h: f32, ch: char, on: Color32, off: Color32) {
     const MAP: [(char, u8); 13] = [
         ('0', 0b0111111),
@@ -237,8 +238,8 @@ fn knob<P: Param>(
     }
     // Körper
     p.circle(c + vec2(0.0, 2.0), r, rgb(225, 225, 223), Stroke::NONE);
-    p.circle(c, r, KEY, Stroke::new(1.0, LINE));
-    p.circle_stroke(c, r * 0.78, Stroke::new(1.0, rgb(236, 236, 235)));
+    p.circle(c, r, KEY, Stroke::new(1.0_f32, LINE));
+    p.circle_stroke(c, r * 0.78, Stroke::new(1.0_f32, rgb(236, 236, 235)));
     // Zeiger
     let a = knob_angle(norm);
     line(p, polar(c, r * 0.48, a), polar(c, r * 0.9, a), ORANGE, 3.0);
@@ -276,7 +277,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         let p = ui.painter();
         // Gehäuse: flache Platte mit Schatten
         p.rect_filled(dev.translate(vec2(0.0, 6.0)), 14.0, Color32::from_black_alpha(46));
-        p.rect(dev, 14.0, BODY, Stroke::new(1.2, rgb(204, 204, 207)), StrokeKind::Inside);
+        p.rect(dev, 14.0, BODY, Stroke::new(1.2_f32, rgb(204, 204, 207)), StrokeKind::Inside);
 
         // Punktraster links
         let cell_c = pos2(206.0, 268.0);
@@ -304,14 +305,14 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         sans(p, "thisismade", pos2(30.0, 42.0), 24.0, TXT_M, Align2::LEFT_BOTTOM, true);
         mono(p, "CLA-1 / OPTICAL LEVELING AMPLIFIER", pos2(31.0, 60.0), 10.0, TXT_DIM, Align2::LEFT_BOTTOM);
         let tag = Rect::from_min_size(pos2(338.0, 30.0), vec2(54.0, 14.0));
-        p.rect_stroke(tag, 7.0, Stroke::new(1.0, ORANGE), StrokeKind::Inside);
+        p.rect_stroke(tag, 7.0, Stroke::new(1.0_f32, ORANGE), StrokeKind::Inside);
         mono(p, "OPTO", tag.center(), 9.0, ORANGE, Align2::CENTER_CENTER);
 
         // ---- Opto-Zelle (an der Stelle der Disc)
-        p.circle(cell_c, well_r, WELL, Stroke::new(1.0, LINE));
+        p.circle(cell_c, well_r, WELL, Stroke::new(1.0_f32, LINE));
         let mut rr = 80.0;
         while rr < well_r - 6.0 {
-            p.circle_stroke(cell_c, rr, Stroke::new(1.0, GROOVE));
+            p.circle_stroke(cell_c, rr, Stroke::new(1.0_f32, GROOVE));
             rr += 18.0;
         }
         for k in 0..12 {
@@ -319,8 +320,8 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
             line(p, polar(cell_c, well_r - 10.0, a), polar(cell_c, well_r - 2.0, a), TXT_DIM, 1.0);
         }
         let disc_r = 142.0;
-        p.circle(cell_c, disc_r, KEY, Stroke::new(1.0, LINE));
-        p.circle_stroke(cell_c, disc_r - 12.0, Stroke::new(1.0, rgb(226, 226, 225)));
+        p.circle(cell_c, disc_r, KEY, Stroke::new(1.0_f32, LINE));
+        p.circle_stroke(cell_c, disc_r - 12.0, Stroke::new(1.0_f32, rgb(226, 226, 225)));
         // Leuchten der Zelle
         let steps = 22;
         for i in 0..steps {
@@ -329,8 +330,8 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
             let a = (light * 26.0 * (0.4 + t)) as u8;
             p.circle_filled(cell_c, r, Color32::from_rgba_unmultiplied(255, 102, 0, a));
         }
-        p.circle(cell_c, 60.0, rgb(238, 238, 236), Stroke::new(1.0, LINE));
-        p.circle(cell_c, 24.0, rgb(222, 222, 221), Stroke::new(1.0, LINE));
+        p.circle(cell_c, 60.0, rgb(238, 238, 236), Stroke::new(1.0_f32, LINE));
+        p.circle(cell_c, 24.0, rgb(222, 222, 221), Stroke::new(1.0_f32, LINE));
         let core = Color32::from_rgb(255, (150.0 - 48.0 * light) as u8, (80.0 * (1.0 - light)) as u8);
         p.circle_filled(cell_c, 7.0 + 3.0 * light, if bypassed { ORANGE_DIM } else { core });
         mono(p, "t4 · opto cell", pos2(cell_c.x, cell_c.y - 92.0), 12.0, TXT_M, Align2::CENTER_CENTER);

@@ -71,7 +71,7 @@ jobs:
 
       - name: Screenshot der Oberfläche (Standalone, Xvfb)
         run: |
-          cargo build --release --bin thisismade-cla-1-standalone
+          cargo build --release -p cla1_standalone
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a -s "-screen 0 1000x490x24 +extension GLX" bash -c '
             ./target/release/thisismade-cla-1-standalone --backend dummy & PID=$!
