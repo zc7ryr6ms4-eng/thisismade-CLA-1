@@ -47,12 +47,17 @@ pub fn create(params: Arc<Cla1Params>, meters: Arc<Meters>) -> Option<Box<dyn Ed
             ctx.set_visuals(egui::Visuals::light());
         },
         move |ctx, setter, _| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(WINDOW))
-                .show(ctx, |ui| draw(ui, &params, &meters, setter));
+            paint(ctx, &params, &meters, setter);
             ctx.request_repaint();
         },
     )
+}
+
+/// Zeichnet die komplette Oberfläche in einen egui-Kontext (auch für Vorschaubilder genutzt).
+pub fn paint(ctx: &egui::Context, params: &Cla1Params, meters: &Meters, setter: &ParamSetter) {
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE.fill(WINDOW))
+        .show(ctx, |ui| draw(ui, params, meters, setter));
 }
 
 // ------------------------------------------------------------------ Zeichenhilfen

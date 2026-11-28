@@ -6,7 +6,7 @@ use nih_plug_egui::EguiState;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-mod editor;
+pub mod editor;
 
 /// f32 als Atomic (Bits in einem AtomicU32) – für die Anzeige zwischen Audio und GUI.
 #[derive(Default)]

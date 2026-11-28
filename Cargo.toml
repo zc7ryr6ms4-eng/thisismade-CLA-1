@@ -1,5 +1,5 @@
 [workspace]
-members = ["dsp", "xtask", "standalone"]
+members = ["dsp", "xtask", "standalone", "render"]
 resolver = "2"
 
 [package]

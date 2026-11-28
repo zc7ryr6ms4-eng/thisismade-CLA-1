@@ -1,0 +1,31 @@
+name: Vorschaubild
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release, an das das Bild angehängt wird"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev \
+            libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Oberfläche rendern (ohne GPU)
+        run: cargo run --release -p cla1_render -- thisismade-CLA-1-vorschau.png 2
+      - name: An das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" thisismade-CLA-1-vorschau.png --clobber
