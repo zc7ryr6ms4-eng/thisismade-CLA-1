@@ -140,8 +140,8 @@ pub struct Cla1 {
     bypass_step: f32,
     /// VU-Ballistik: zwei Einpol-Glieder (τ = 45 ms) ≈ 300 ms bis 99 %, kritisch gedämpft
     vu_coef: f32,
-    vu_in: [f32; 2],
-    vu_out: [f32; 2],
+    vu_in: [[f32; 2]; 2],
+    vu_out: [[f32; 2]; 2],
     vu_gr: [f32; 2],
 }
 
@@ -149,10 +149,10 @@ pub struct Cla1 {
 const VU_SINE_CAL: f32 = 1.110_720_7;
 
 #[inline]
-fn vu_step(state: &mut [f32; 2], x: f32, a: f32) -> f32 {
+fn vu_step(state: &mut [f32; 2], x: f32, a: f32) {
+    let x = if x.is_finite() { x } else { 0.0 };
     state[0] += (x - state[0]) * a;
     state[1] += (state[0] - state[1]) * a;
-    state[1]
 }
 
 impl Default for Cla1 {
@@ -164,8 +164,8 @@ impl Default for Cla1 {
             bypass_mix: 0.0,
             bypass_step: 1.0 / 960.0,
             vu_coef: 0.0,
-            vu_in: [0.0; 2],
-            vu_out: [0.0; 2],
+            vu_in: [[0.0; 2]; 2],
+            vu_out: [[0.0; 2]; 2],
             vu_gr: [0.0; 2],
         }
     }
@@ -221,8 +221,8 @@ impl Plugin for Cla1 {
 
     fn reset(&mut self) {
         self.leveler.reset();
-        self.vu_in = [0.0; 2];
-        self.vu_out = [0.0; 2];
+        self.vu_in = [[0.0; 2]; 2];
+        self.vu_out = [[0.0; 2]; 2];
         self.vu_gr = [0.0; 2];
         self.bypass_mix = if self.params.bypass.value() { 1.0 } else { 0.0 };
     }
@@ -264,19 +264,16 @@ impl Plugin for Cla1 {
             }
             let b = self.bypass_mix;
 
-            let mut r_in = 0.0f32;
-            let mut r_out = 0.0f32;
+            let a = self.vu_coef;
             for ch in 0..nch {
                 let out = wet[ch] + (dry[ch] - wet[ch]) * b;
                 if let Some(smp) = frame.get_mut(ch) {
                     *smp = out;
                 }
-                r_in = r_in.max(dry[ch].abs());
-                r_out = r_out.max(out.abs());
+                // VU je Kanal (mittelwertbildend), angezeigt wird der lautere Kanal
+                vu_step(&mut self.vu_in[ch], dry[ch].abs() * VU_SINE_CAL, a);
+                vu_step(&mut self.vu_out[ch], out.abs() * VU_SINE_CAL, a);
             }
-            let a = self.vu_coef;
-            vu_step(&mut self.vu_in, r_in * VU_SINE_CAL, a);
-            vu_step(&mut self.vu_out, r_out * VU_SINE_CAL, a);
             let gr_now = self.leveler.gain_reduction_db() as f32 * (1.0 - b);
             vu_step(&mut self.vu_gr, gr_now, a);
         }
@@ -284,8 +281,10 @@ impl Plugin for Cla1 {
         if self.params.editor_state.is_open() {
             let m = &self.meters;
             m.gr_db.store(self.vu_gr[1]);
-            m.in_db.store(20.0 * self.vu_in[1].max(1e-6).log10());
-            m.out_db.store(20.0 * self.vu_out[1].max(1e-6).log10());
+            let vin = self.vu_in[0][1].max(self.vu_in[1][1]);
+            let vout = self.vu_out[0][1].max(self.vu_out[1][1]);
+            m.in_db.store(20.0 * vin.max(1e-6).log10());
+            m.out_db.store(20.0 * vout.max(1e-6).log10());
             m.light.store(self.leveler.cell_light() as f32 * (1.0 - self.bypass_mix));
             m.memory.store(self.leveler.memory() as f32);
         }
