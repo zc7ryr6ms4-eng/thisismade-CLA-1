@@ -427,10 +427,10 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
         let txt = if lit { format!("{auto_db:+.1} dB") } else { "auto off".to_string() };
         sans(p, &txt, ro.center(), 15.0, if lit { pal::RED } else { pal::RED_DIM }, Align2::CENTER_CENTER);
 
-        section(p, pos2(28.0, 98.0), "03", "MODE");
-        section(p, pos2(x1 + 16.0, 98.0), "01", "GAIN");
-        section(p, pos2(x3 + 16.0, 98.0), "02", "PEAK REDUCTION");
-        section(p, pos2(x4 + 16.0, 98.0), "05", "METER");
+        section(p, pos2(28.0, 96.0), "03", "MODE");
+        section(p, pos2(x1 + 16.0, 96.0), "01", "GAIN");
+        section(p, pos2(x3 + 16.0, 96.0), "02", "PEAK REDUCTION");
+        section(p, pos2(x4 + 16.0, 96.0), "05", "METER");
         section(p, pos2(28.0, 306.0), "04", "EMPHASIS");
         section(p, pos2(x4 + 16.0, 306.0), "07", "MIX  %");
 
@@ -463,7 +463,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
     vu_meter(ui.painter(), display, needle, label, mode == Mode::Limit, bypassed, gr);
 
     // ---- Schalter
-    if toggle_switch(ui, "mode", pos2(88.0, 186.0), mode == Mode::Limit, "limit", "compress") {
+    if toggle_switch(ui, "mode", pos2(88.0, 196.0), mode == Mode::Limit, "limit", "compress") {
         let next = if mode == Mode::Limit { Mode::Compress } else { Mode::Limit };
         set_enum(setter, &params.mode, next);
     }
@@ -485,7 +485,7 @@ fn draw(ui: &mut egui::Ui, params: &Cla1Params, meters: &Meters, setter: &ParamS
     sans(ui.painter(), "oversampling", pos2(492.0, 40.0), 11.0, pal::LABEL, Align2::RIGHT_CENTER);
 
     // ---- Knöpfe
-    let ky = 186.0;
+    let ky = 202.0;
     let gain_txt = format!("{:+.1} dB", Settings::gain_knob_to_db(params.gain.value() as f64));
     knob(
         ui,
