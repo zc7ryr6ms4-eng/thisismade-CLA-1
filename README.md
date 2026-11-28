@@ -30,16 +30,21 @@ Linux: Die Oberfläche braucht OpenGL 3.2 (übliche Grafiktreiber reichen; in VM
 
 ## Bedienung
 
+Aufbau wie ein klassisches Opto-Rack: links der Modus-Schalter und GAIN, in der Mitte das
+VU-Meter, rechts PEAK REDUCTION, Anzeige-Wahlschalter und POWER.
+
 | Element | Funktion |
 |---|---|
-| **01 GAIN** | Ausgangsverstärkung −10 … +30 dB (40 dB Bereich). Liegt hinter der Regelung und ändert die Kompression **nicht**. |
-| **02 PEAK REDUCTION** | Pegel in die Sidechain – „wie viel“ geregelt wird (Schwelle, beeinflusst auch etwas die Ratio). |
-| **03 EMPHASIS** | HF-Emphasis der Sidechain (der R37-Trimmer des Originals): flach … +12 dB Höhen → reagiert stärker auf Zischlaute und Becken. |
-| **04 MIX** | Trocken/Nass für Parallelkompression (moderne Ergänzung). |
-| **compress / limit** | ≈ 3:1 bzw. ≈ 20:1 („∞“), beide mit sehr weichem Knie. |
-| **gr / +4 / +10** | Anzeige: Pegelreduktion oder Ausgangspegel (0 VU = +4 dBu bzw. +10 dBu, kalibriert auf −18 dBFS = +4 dBu). |
-| **power** | Bypass, knackfrei überblendet. |
-| Opto-Zelle (links) | leuchtet mit der Regelung; orangener Reiter = Pegelreduktion 0–20 dB; „memory“ = Gedächtnis der Zelle. |
+| **01 GAIN** (0–100) | Ausgangsverstärkung −10 … +30 dB (40 dB Bereich), Wert in dB darunter. Liegt hinter der Regelung und ändert die Kompression **nicht**. |
+| **02 PEAK REDUCTION** (0–100) | Pegel in die Sidechain – „wie viel“ geregelt wird (beeinflusst auch etwas die Ratio). |
+| **03 MODE** limit / compress | Kippschalter: ≈ 20:1 („∞“) bzw. ≈ 3:1, beide mit sehr weichem Knie. |
+| **04 EMPHASIS** | HF-Emphasis der Sidechain (R37): flach … +12 dB Höhen → reagiert stärker auf Zischlaute und Becken. |
+| **05 METER** gr / +4 / +10 | Drehschalter: VU-Meter zeigt Pegelreduktion oder Ausgangspegel (0 VU = +4 bzw. +10 dBu, kalibriert auf −18 dBFS = +4 dBu). |
+| **06 T4 CELL** | Lampe leuchtet mit der Regelung; „memory“ = Gedächtnis der Zelle (längere Release nach langer, starker Regelung). |
+| **07 MIX** | Trocken/Nass für Parallelkompression, phasengleich. |
+| **power** on / off | Bypass, knackfrei überblendet und latenzausgeglichen. |
+| **auto gain** | gleicht die mittlere Pegelreduktion langsam (≈ 1,5 s) aus – der Ausgang bleibt etwa so laut wie der Eingang; die Anzeige daneben zeigt die Anhebung. |
+| **oversampling** 1× / 2× / 4× | Röhre und Übertrager überabgetastet, linearphasig. Aliasing bei heißem Pegel: 1× ≈ −32 dBc, 2×/4× < −120 dBc. Latenz 0 / 47 / 52 Samples (wird der DAW gemeldet). |
 
 Knöpfe: ziehen (hoch/rechts = mehr), **Shift** = fein, **Doppelklick** = Grundwert, Mausrad.
 
@@ -57,7 +62,7 @@ Knöpfe: ziehen (hoch/rechts = mehr), **Shift** = fein, **Doppelklick** = Grundw
 | Röhren-Ausgangsstufe (12AX7 / 12BH7 / 6AQ5), < 0,35 % Klirr bei +10 dBm | asymmetrische Röhrenkennlinie (2. + 3. Harmonische), gemessen 0,32 % @ +10 dBm, 0,64 % @ +16 dBm; ADAA gegen Aliasing |
 | Ausgangsübertrager | leichte Kernsättigung im Bass |
 | Gain und Peak Reduction unabhängig | GAIN wirkt erst nach der Regelung |
-| VU-Meter mit GR / +4 / +10 | 7-Segment-Display + LED-Balken mit VU-Ballistik (300 ms, mittelwertbildend) |
+| VU-Meter mit GR / +4 / +10 | VU-Meter mit echter VU-Teilung (−20 … +3) und VU-Ballistik (300 ms, mittelwertbildend) |
 | Stereo: zwei Geräte mit Link-Kabel | Stereo immer verlinkt (gemeinsame Sidechain) |
 
 Warum Toningenieure das lieben: Es ist kaum möglich, damit hässlich zu komprimieren. Gesang sitzt
@@ -83,7 +88,8 @@ Ein Tag `v*` (oder „Run workflow“ mit Tag) veröffentlicht ein Release mit a
 
 * `dsp/` – Audio-Kern ohne Abhängigkeiten (T4-Zelle, Sidechain, Röhre, Übertrager) mit Tests
 * `src/lib.rs` – Plugin (nih-plug): Parameter, Bypass, Messwerte
-* `src/editor.rs` – Oberfläche im CDP-2-Design (egui)
+* `src/editor.rs` – Oberfläche im COD-1-Design (egui)
+* `dsp/src/oversampling.rs` – Halbband-Oversampling 1×/2×/4×
 * `standalone/` – Standalone-Fassung (nur für Tests)
 * `render/` – rendert die Oberfläche ohne GPU als Bild (`data/thisismade-CLA-1.jpg`)
 * `packaging/` – `.deb` (Linux), `.pkg` + `.dmg` (macOS)
