@@ -14,6 +14,16 @@ cargo xtask bundle-universal thisismade_cla1 --release
 VST3="target/bundled/$NAME.vst3"
 CLAP="target/bundled/$NAME.clap"
 
+# Bundle-Kennung und Version setzen (xtask schreibt Platzhalter)
+for B in "$VST3" "$CLAP"; do
+  [[ -d "$B" ]] || continue
+  EXT="${B##*.}"
+  PL="$B/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID.$EXT" "$PL"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PL"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$PL"
+done
+
 # Ad-hoc-Signatur (ohne Apple-Entwicklerkonto). Mit Konto: SIGN_ID="Developer ID Application: …"
 SIGN_ID="${SIGN_ID:--}"
 codesign --force --deep --timestamp=none -s "$SIGN_ID" "$VST3"
@@ -28,8 +38,15 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/root/Library/Audio/Plug-Ins/VST3" "$WORK/root/Library/Audio/Plug-Ins/CLAP"
 cp -R "$VST3" "$WORK/root/Library/Audio/Plug-Ins/VST3/"
 [[ -d "$CLAP" ]] && cp -R "$CLAP" "$WORK/root/Library/Audio/Plug-Ins/CLAP/"
-pkgbuild --root "$WORK/root" --identifier "$ID" --version "$VERSION" \
-  --install-location / "$WORK/component.pkg"
+# Bundles nicht „verschiebbar“: sonst aktualisiert der Installer ggf. eine Kopie woanders
+# (z. B. die im DMG) statt nach /Library zu installieren
+pkgbuild --analyze --root "$WORK/root" "$WORK/comp.plist"
+N=$(/usr/libexec/PlistBuddy -c "Print" "$WORK/comp.plist" | grep -c "BundleIsRelocatable" || true)
+for ((i = 0; i < N; i++)); do
+  /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$WORK/comp.plist"
+done
+pkgbuild --root "$WORK/root" --component-plist "$WORK/comp.plist" --identifier "$ID" \
+  --version "$VERSION" --install-location / "$WORK/component.pkg"
 cat > "$WORK/distribution.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
@@ -59,8 +76,10 @@ Installieren:
   • Doppelklick auf "$NAME Installer.pkg"  – oder –
   • "$NAME.vst3" auf "VST3-Ordner" ziehen (und ggf. ".clap" auf "CLAP-Ordner").
 
-Das Plugin ist nicht von Apple notarisiert. Falls macOS es blockiert:
-  Rechtsklick auf den Installer → Öffnen, oder im Terminal:
+Das Plugin ist nicht von Apple notarisiert. Falls macOS den Installer blockiert:
+  Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
+
+Nur beim Hineinziehen (ohne Installer) zusätzlich im Terminal:
   xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/$NAME.vst3"
 EOF
 hdiutil create -volname "$NAME" -srcfolder "$DMG" -ov -format UDZO "dist/$FILE.dmg"

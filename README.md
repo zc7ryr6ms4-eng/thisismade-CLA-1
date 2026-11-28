@@ -16,8 +16,13 @@ Unter [**Releases**](../../releases/latest) liegen die fertigen Pakete:
 | macOS (Intel + Apple Silicon) | `thisismade-CLA-1-*-macOS.pkg` | doppelt anklicken → `/Library/Audio/Plug-Ins/VST3` |
 | macOS | `thisismade-CLA-1-*-macOS.dmg` | öffnen, Installer starten oder `.vst3` auf den VST3-Ordner ziehen |
 
-macOS: Das Plugin ist ad hoc signiert, aber nicht von Apple notarisiert. Blockiert macOS es, im
-Terminal: `xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/thisismade CLA-1.vst3"`.
+macOS: Das Plugin ist ad hoc signiert, aber nicht von Apple notarisiert. Blockiert macOS den
+Installer: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“. Nur bei
+Installation per Hineinziehen zusätzlich:
+`xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/thisismade CLA-1.vst3"`.
+
+Linux: Die Oberfläche braucht OpenGL 3.2 (übliche Grafiktreiber reichen; in VMs ohne
+3D-Beschleunigung kann sich das Fenster nicht öffnen).
 
 ## Bedienung
 
@@ -75,6 +80,7 @@ Ein Tag `v*` (oder „Run workflow“ mit Tag) veröffentlicht ein Release mit a
 * `dsp/` – Audio-Kern ohne Abhängigkeiten (T4-Zelle, Sidechain, Röhre, Übertrager) mit Tests
 * `src/lib.rs` – Plugin (nih-plug): Parameter, Bypass, Messwerte
 * `src/editor.rs` – Oberfläche im CDP-2-Design (egui)
+* `standalone/` – Standalone-Fassung (nur für Tests/Screenshots)
 * `packaging/` – `.deb` (Linux), `.pkg` + `.dmg` (macOS)
 
 ## Lizenz

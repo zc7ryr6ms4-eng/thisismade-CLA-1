@@ -213,9 +213,9 @@ fn knob<P: Param>(
         if resp.hovered() && !resp.dragged() {
             let scroll = ui.input(|i| i.raw_scroll_delta.y);
             if scroll != 0.0 {
-                let v = (param.unmodulated_normalized_value()
-                    + scroll.signum() * if fine { 0.002 } else { 0.01 })
-                .clamp(0.0, 1.0);
+                // proportional zur Scroll-Menge (Trackpads senden viele kleine Schritte)
+                let step = (scroll / 50.0).clamp(-1.0, 1.0) * if fine { 0.004 } else { 0.02 };
+                let v = (param.unmodulated_normalized_value() + step).clamp(0.0, 1.0);
                 setter.begin_set_parameter(param);
                 setter.set_parameter_normalized(param, v);
                 setter.end_set_parameter(param);
