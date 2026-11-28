@@ -1,9 +1,8 @@
 # thisismade CLA-1
 
-Ein **optischer Leveling-Verstärker** als VST3-Plugin (dazu CLAP), geschrieben in **Rust**,
-im Design des [thisismade CDP-2](https://github.com/zc7ryr6ms4-eng/thisismade-CDP-2r).
+Ein **optischer Leveling-Verstärker** als VST3-Plugin (dazu CLAP), geschrieben in **Rust**.
 Klanglich und technisch orientiert am klassischen Opto-Leveler aus den 1960ern (LA-2A-Prinzip):
-zwei Knöpfe, eine leuchtende Zelle, und es klingt fast immer gut.
+zwei Knöpfe, eine leuchtende Zelle, und es klingt fast immer gut. Mit max vierfach Oversampling.
 
 ![thisismade CLA-1 – Oberfläche](data/thisismade-CLA-1.jpg)
 
