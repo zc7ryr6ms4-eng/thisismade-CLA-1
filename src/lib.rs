@@ -207,7 +207,7 @@ impl Plugin for Cla1 {
     const NAME: &'static str = "thisismade CLA-1";
     const VENDOR: &'static str = "thisismade";
     const URL: &'static str = "https://github.com/zc7ryr6ms4-eng/thisismade-CLA-1";
-    const EMAIL: &'static str = "noreply@github.com";
+    const EMAIL: &'static str = "359810367+zc7ryr6ms4-eng@users.noreply.github.com";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[

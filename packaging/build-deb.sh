@@ -32,7 +32,7 @@ Section: sound
 Priority: optional
 Architecture: $ARCH
 Installed-Size: $SIZE
-Maintainer: Thisismade <noreply@github.com>
+Maintainer: Thisismade <359810367+zc7ryr6ms4-eng@users.noreply.github.com>
 Homepage: https://github.com/zc7ryr6ms4-eng/thisismade-CLA-1
 Depends: libc6, libgl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1
 Description: Optischer Leveling-Verstärker als VST3/CLAP-Plugin
